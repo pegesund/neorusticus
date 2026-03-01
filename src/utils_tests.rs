@@ -24,12 +24,12 @@ use crate::engine::PrologEngine;
 fn test_pretty_printer_format_term() {
     // Test simple atoms
     // Atoms should be displayed as-is without any decoration
-    let atom = Term::Atom("hello".to_string());
+    let atom = Term::atom("hello");
     assert_eq!(PrettyPrinter::format_term(&atom, 0), "hello");
     
     // Test variables
     // Variables should display their name (uppercase convention)
-    let var = Term::Variable("X".to_string());
+    let var = Term::var("X");
     assert_eq!(PrettyPrinter::format_term(&var, 0), "X");
     
     // Test numbers
@@ -45,28 +45,28 @@ fn test_pretty_printer_format_term() {
     // Test compound with no args
     // Empty argument list should still show parentheses to distinguish from atom
     // foo() is different from foo in Prolog
-    let compound_empty = Term::Compound("foo".to_string(), vec![]);
+    let compound_empty = Term::compound("foo", vec![]);
     assert_eq!(PrettyPrinter::format_term(&compound_empty, 0), "foo()");
     
     // Test compound with single arg
     // Single argument should be inline: foo(bar)
-    let compound_single = Term::Compound("foo".to_string(), vec![
-        Term::Atom("bar".to_string())
+    let compound_single = Term::compound("foo", vec![
+        Term::atom("bar")
     ]);
     assert_eq!(PrettyPrinter::format_term(&compound_single, 0), "foo(bar)");
     
     // Test compound with multiple args
     // Multiple arguments should be comma-separated: foo(bar, X)
-    let compound_multi = Term::Compound("foo".to_string(), vec![
-        Term::Atom("bar".to_string()),
-        Term::Variable("X".to_string())
+    let compound_multi = Term::compound("foo", vec![
+        Term::atom("bar"),
+        Term::var("X")
     ]);
     assert_eq!(PrettyPrinter::format_term(&compound_multi, 0), "foo(bar, X)");
     
     // Test nested compound
     // Nested structures should format correctly: f(g(1))
-    let nested = Term::Compound("f".to_string(), vec![
-        Term::Compound("g".to_string(), vec![Term::Number(1)])
+    let nested = Term::compound("f", vec![
+        Term::compound("g", vec![Term::Number(1)])
     ]);
     assert_eq!(PrettyPrinter::format_term(&nested, 0), "f(g(1))");
 }
@@ -78,11 +78,11 @@ fn test_pretty_printer_long_format() {
     
     // Create a term with many long arguments to exceed the threshold
     let long_args = vec![
-        Term::Atom("very_long_atom_name_that_exceeds_limit".to_string()),
-        Term::Atom("another_very_long_atom_name".to_string()),
-        Term::Atom("third_long_atom_name".to_string()),
+        Term::atom("very_long_atom_name_that_exceeds_limit"),
+        Term::atom("another_very_long_atom_name"),
+        Term::atom("third_long_atom_name"),
     ];
-    let compound = Term::Compound("predicate".to_string(), long_args);
+    let compound = Term::compound("predicate", long_args);
     let formatted = PrettyPrinter::format_term(&compound, 0);
     
     // Verify that line breaks were inserted for readability
@@ -93,23 +93,23 @@ fn test_pretty_printer_long_format() {
 fn test_pretty_printer_format_clause() {
     // Test formatting of facts (clauses with no body)
     // Facts should end with a period: parent(tom, bob).
-    let fact = Clause::fact(Term::Compound("parent".to_string(), vec![
-        Term::Atom("tom".to_string()),
-        Term::Atom("bob".to_string())
+    let fact = Clause::fact(Term::compound("parent", vec![
+        Term::atom("tom"),
+        Term::atom("bob")
     ]));
     assert_eq!(PrettyPrinter::format_clause(&fact, 0), "parent(tom, bob).");
     
     // Test formatting of rules (clauses with body)
     // Rules should use :- notation and end with period
     let rule = Clause::rule(
-        Term::Compound("grandparent".to_string(), vec![
-            Term::Variable("X".to_string()),
-            Term::Variable("Z".to_string())
+        Term::compound("grandparent", vec![
+            Term::var("X"),
+            Term::var("Z")
         ]),
         vec![
-            Term::Compound("parent".to_string(), vec![
-                Term::Variable("X".to_string()),
-                Term::Variable("Y".to_string())
+            Term::compound("parent", vec![
+                Term::var("X"),
+                Term::var("Y")
             ])
         ]
     );
@@ -130,14 +130,14 @@ fn test_pretty_printer_format_substitution() {
     // Test formatting single binding
     // Single binding should show variable -> value format
     let mut single = HashMap::new();
-    single.insert("X".to_string(), Term::Atom("hello".to_string()));
+    single.insert("X".into(), Term::atom("hello"));
     assert_eq!(PrettyPrinter::format_substitution(&single), "{X -> hello}");
     
     // Test formatting multiple bindings
     // Multiple bindings should be comma-separated and sorted
     let mut multi = HashMap::new();
-    multi.insert("X".to_string(), Term::Number(42));
-    multi.insert("Y".to_string(), Term::Atom("world".to_string()));
+    multi.insert("X".into(), Term::Number(42));
+    multi.insert("Y".into(), Term::atom("world"));
     let formatted = PrettyPrinter::format_substitution(&multi);
     
     // Both bindings should be present (order is alphabetical)
@@ -163,12 +163,12 @@ fn test_pretty_printer_format_solutions() {
     // Test formatting solutions with variables
     // Should create a table with columns for each variable
     let mut sol1 = HashMap::new();
-    sol1.insert("X".to_string(), Term::Number(1));
-    sol1.insert("Y".to_string(), Term::Atom("a".to_string()));
-    
+    sol1.insert("X".into(), Term::Number(1));
+    sol1.insert("Y".into(), Term::atom("a"));
+
     let mut sol2 = HashMap::new();
-    sol2.insert("X".to_string(), Term::Number(2));
-    sol2.insert("Y".to_string(), Term::Atom("b".to_string()));
+    sol2.insert("X".into(), Term::Number(2));
+    sol2.insert("Y".into(), Term::atom("b"));
     
     let solutions = vec![sol1, sol2];
     let vars = vec!["X".to_string(), "Y".to_string()];
@@ -190,21 +190,21 @@ fn test_pretty_printer_format_solutions() {
 #[test]
 fn test_term_utils_get_all_variables() {
     // Test that atoms contain no variables
-    let atom = Term::Atom("hello".to_string());
+    let atom = Term::atom("hello");
     assert!(TermUtils::get_all_variables(&atom).is_empty());
     
     // Test single variable extraction
-    let var = Term::Variable("X".to_string());
+    let var = Term::var("X");
     let vars = TermUtils::get_all_variables(&var);
     assert_eq!(vars.len(), 1);
     assert!(vars.contains("X"));
     
     // Test extraction from compound with multiple variables
     // Should collect unique variables (no duplicates)
-    let compound = Term::Compound("foo".to_string(), vec![
-        Term::Variable("X".to_string()),
-        Term::Variable("Y".to_string()),
-        Term::Variable("X".to_string()), // Duplicate - should only count once
+    let compound = Term::compound("foo", vec![
+        Term::var("X"),
+        Term::var("Y"),
+        Term::var("X"), // Duplicate - should only count once
     ]);
     let vars = TermUtils::get_all_variables(&compound);
     assert_eq!(vars.len(), 2); // X and Y (no duplicates)
@@ -213,9 +213,9 @@ fn test_term_utils_get_all_variables() {
     
     // Test extraction from nested compound structures
     // Should find variables at any depth
-    let nested = Term::Compound("f".to_string(), vec![
-        Term::Compound("g".to_string(), vec![
-            Term::Variable("Z".to_string())
+    let nested = Term::compound("f", vec![
+        Term::compound("g", vec![
+            Term::var("Z")
         ])
     ]);
     let vars = TermUtils::get_all_variables(&nested);
@@ -227,28 +227,28 @@ fn test_term_utils_get_all_variables() {
 fn test_term_utils_depth() {
     // Test depth calculation for simple terms
     // Atoms, variables, and numbers all have depth 1
-    assert_eq!(TermUtils::term_depth(&Term::Atom("a".to_string())), 1);
-    assert_eq!(TermUtils::term_depth(&Term::Variable("X".to_string())), 1);
+    assert_eq!(TermUtils::term_depth(&Term::atom("a")), 1);
+    assert_eq!(TermUtils::term_depth(&Term::var("X")), 1);
     assert_eq!(TermUtils::term_depth(&Term::Number(42)), 1);
     
     // Test compound with no args still has depth 1
-    let empty = Term::Compound("f".to_string(), vec![]);
+    let empty = Term::compound("f", vec![]);
     assert_eq!(TermUtils::term_depth(&empty), 1);
     
     // Test compound with args at same level
     // f(a, b) has depth 2: the compound plus its arguments
-    let flat = Term::Compound("f".to_string(), vec![
-        Term::Atom("a".to_string()),
-        Term::Atom("b".to_string())
+    let flat = Term::compound("f", vec![
+        Term::atom("a"),
+        Term::atom("b")
     ]);
     assert_eq!(TermUtils::term_depth(&flat), 2);
     
     // Test deeply nested compound
     // f(g(h(a))) has depth 4: each nesting level adds 1
-    let nested = Term::Compound("f".to_string(), vec![
-        Term::Compound("g".to_string(), vec![
-            Term::Compound("h".to_string(), vec![
-                Term::Atom("a".to_string())
+    let nested = Term::compound("f", vec![
+        Term::compound("g", vec![
+            Term::compound("h", vec![
+                Term::atom("a")
             ])
         ])
     ]);
@@ -259,16 +259,16 @@ fn test_term_utils_depth() {
 fn test_term_utils_size() {
     // Test size calculation for simple terms
     // Each simple term counts as 1
-    assert_eq!(TermUtils::term_size(&Term::Atom("a".to_string())), 1);
-    assert_eq!(TermUtils::term_size(&Term::Variable("X".to_string())), 1);
+    assert_eq!(TermUtils::term_size(&Term::atom("a")), 1);
+    assert_eq!(TermUtils::term_size(&Term::var("X")), 1);
     assert_eq!(TermUtils::term_size(&Term::Number(42)), 1);
     
     // Test size of compound term
     // Size includes the compound itself plus all subterms
-    let compound = Term::Compound("foo".to_string(), vec![
-        Term::Variable("X".to_string()),
-        Term::Compound("bar".to_string(), vec![
-            Term::Variable("Y".to_string()),
+    let compound = Term::compound("foo", vec![
+        Term::var("X"),
+        Term::compound("bar", vec![
+            Term::var("Y"),
             Term::Number(42)
         ])
     ]);
@@ -279,9 +279,9 @@ fn test_term_utils_size() {
 #[test]
 fn test_term_utils_contains_variable() {
     // Test variable detection in compound terms
-    let term = Term::Compound("foo".to_string(), vec![
-        Term::Variable("X".to_string()),
-        Term::Atom("a".to_string())
+    let term = Term::compound("foo", vec![
+        Term::var("X"),
+        Term::atom("a")
     ]);
     
     // Should find X but not Y
@@ -289,27 +289,27 @@ fn test_term_utils_contains_variable() {
     assert!(!TermUtils::contains_variable(&term, "Y"));
     
     // Atoms don't contain variables
-    assert!(!TermUtils::contains_variable(&Term::Atom("a".to_string()), "X"));
+    assert!(!TermUtils::contains_variable(&Term::atom("a"), "X"));
 }
 
 #[test]
 fn test_term_utils_replace_variable() {
     // Test replacing all occurrences of a variable with another term
-    let term = Term::Compound("foo".to_string(), vec![
-        Term::Variable("X".to_string()),
-        Term::Variable("Y".to_string()),
-        Term::Variable("X".to_string()),  // X appears twice
+    let term = Term::compound("foo", vec![
+        Term::var("X"),
+        Term::var("Y"),
+        Term::var("X"),  // X appears twice
     ]);
     
-    let replacement = Term::Atom("replaced".to_string());
+    let replacement = Term::atom("replaced");
     let result = TermUtils::replace_variable(&term, "X", &replacement);
     
     // Verify that both occurrences of X were replaced, but Y remains
     match result {
         Term::Compound(_, args) => {
-            assert_eq!(args[0], Term::Atom("replaced".to_string()));
-            assert_eq!(args[1], Term::Variable("Y".to_string()));  // Y unchanged
-            assert_eq!(args[2], Term::Atom("replaced".to_string()));
+            assert_eq!(args[0], Term::atom("replaced"));
+            assert_eq!(args[1], Term::var("Y"));  // Y unchanged
+            assert_eq!(args[2], Term::atom("replaced"));
         }
         _ => panic!("Expected compound term"),
     }
@@ -320,22 +320,22 @@ fn test_term_utils_is_ground() {
     // Test ground term detection (terms with no variables)
     
     // Atoms and numbers are always ground
-    assert!(TermUtils::is_ground(&Term::Atom("a".to_string())));
+    assert!(TermUtils::is_ground(&Term::atom("a")));
     assert!(TermUtils::is_ground(&Term::Number(42)));
     
     // Compound with only ground terms is ground
-    let ground_compound = Term::Compound("f".to_string(), vec![
-        Term::Atom("a".to_string()),
+    let ground_compound = Term::compound("f", vec![
+        Term::atom("a"),
         Term::Number(42)
     ]);
     assert!(TermUtils::is_ground(&ground_compound));
     
     // Variables are never ground
-    assert!(!TermUtils::is_ground(&Term::Variable("X".to_string())));
+    assert!(!TermUtils::is_ground(&Term::var("X")));
     
     // Compound containing a variable is not ground
-    let non_ground = Term::Compound("f".to_string(), vec![
-        Term::Variable("X".to_string())
+    let non_ground = Term::compound("f", vec![
+        Term::var("X")
     ]);
     assert!(!TermUtils::is_ground(&non_ground));
 }
@@ -348,7 +348,7 @@ fn test_term_utils_list_conversion() {
     // [] in Prolog becomes empty Vec in Rust
     let empty_vec: Vec<Term> = vec![];
     let empty_list = TermUtils::vec_to_list(empty_vec.clone());
-    assert_eq!(empty_list, Term::Atom("[]".to_string()));
+    assert_eq!(empty_list, Term::atom("[]"));
     assert_eq!(TermUtils::list_to_vec(&empty_list), Some(empty_vec));
     
     // Test regular list conversion
@@ -365,14 +365,14 @@ fn test_term_utils_list_conversion() {
     
     // Test invalid list structure detection
     // A regular atom is not a list
-    let not_a_list = Term::Atom("not_a_list".to_string());
+    let not_a_list = Term::atom("not_a_list");
     assert_eq!(TermUtils::list_to_vec(&not_a_list), None);
     
     // Test improper list detection (doesn't end with [])
     // [1|X] is improper - has variable tail instead of []
-    let improper = Term::Compound(".".to_string(), vec![
+    let improper = Term::compound(".", vec![
         Term::Number(1),
-        Term::Variable("X".to_string())
+        Term::var("X")
     ]);
     assert_eq!(TermUtils::list_to_vec(&improper), None);
 }
@@ -409,19 +409,19 @@ fn test_clause_utils_group_by_predicate() {
     // Test grouping clauses by their predicate (functor/arity)
     
     // Create clauses for different predicates
-    let clause1 = Clause::fact(Term::Compound("parent".to_string(), vec![
-        Term::Atom("tom".to_string()),
-        Term::Atom("bob".to_string())
+    let clause1 = Clause::fact(Term::compound("parent", vec![
+        Term::atom("tom"),
+        Term::atom("bob")
     ]));
     
-    let clause2 = Clause::fact(Term::Compound("parent".to_string(), vec![
-        Term::Atom("bob".to_string()),
-        Term::Atom("ann".to_string())
+    let clause2 = Clause::fact(Term::compound("parent", vec![
+        Term::atom("bob"),
+        Term::atom("ann")
     ]));
     
-    let clause3 = Clause::fact(Term::Compound("likes".to_string(), vec![
-        Term::Atom("mary".to_string()),
-        Term::Atom("wine".to_string())
+    let clause3 = Clause::fact(Term::compound("likes", vec![
+        Term::atom("mary"),
+        Term::atom("wine")
     ]));
     
     let clauses = vec![clause1, clause2, clause3];
@@ -443,26 +443,26 @@ fn test_clause_utils_find_dependencies() {
     
     // Create a rule that uses parent/2 in its body
     let clause1 = Clause::rule(
-        Term::Compound("grandparent".to_string(), vec![
-            Term::Variable("X".to_string()),
-            Term::Variable("Z".to_string())
+        Term::compound("grandparent", vec![
+            Term::var("X"),
+            Term::var("Z")
         ]),
         vec![
-            Term::Compound("parent".to_string(), vec![
-                Term::Variable("X".to_string()),
-                Term::Variable("Y".to_string())
+            Term::compound("parent", vec![
+                Term::var("X"),
+                Term::var("Y")
             ]),
-            Term::Compound("parent".to_string(), vec![
-                Term::Variable("Y".to_string()),
-                Term::Variable("Z".to_string())
+            Term::compound("parent", vec![
+                Term::var("Y"),
+                Term::var("Z")
             ])
         ]
     );
     
     // Create a fact for parent/2
-    let clause2 = Clause::fact(Term::Compound("parent".to_string(), vec![
-        Term::Atom("tom".to_string()),
-        Term::Atom("bob".to_string())
+    let clause2 = Clause::fact(Term::compound("parent", vec![
+        Term::atom("tom"),
+        Term::atom("bob")
     ]));
     
     let clauses = vec![clause1, clause2];
@@ -480,24 +480,24 @@ fn test_clause_utils_find_recursive_predicates() {
     // Test detection of recursive predicates (predicates that call themselves)
     
     // Non-recursive clause - simple fact
-    let non_recursive = Clause::fact(Term::Compound("fact".to_string(), vec![
-        Term::Atom("a".to_string())
+    let non_recursive = Clause::fact(Term::compound("fact", vec![
+        Term::atom("a")
     ]));
     
     // Recursive clause - ancestor calls itself
     let recursive = Clause::rule(
-        Term::Compound("ancestor".to_string(), vec![
-            Term::Variable("X".to_string()),
-            Term::Variable("Z".to_string())
+        Term::compound("ancestor", vec![
+            Term::var("X"),
+            Term::var("Z")
         ]),
         vec![
-            Term::Compound("parent".to_string(), vec![
-                Term::Variable("X".to_string()),
-                Term::Variable("Y".to_string())
+            Term::compound("parent", vec![
+                Term::var("X"),
+                Term::var("Y")
             ]),
-            Term::Compound("ancestor".to_string(), vec![  // Recursive call
-                Term::Variable("Y".to_string()),
-                Term::Variable("Z".to_string())
+            Term::compound("ancestor", vec![  // Recursive call
+                Term::var("Y"),
+                Term::var("Z")
             ])
         ]
     );
@@ -515,21 +515,21 @@ fn test_clause_utils_validate_clauses() {
     // Test validation of clause well-formedness
     
     // Valid clause - properly formed fact
-    let valid = Clause::fact(Term::Compound("fact".to_string(), vec![
-        Term::Atom("a".to_string())
+    let valid = Clause::fact(Term::compound("fact", vec![
+        Term::atom("a")
     ]));
     
     // Invalid: head is a variable (not allowed in Prolog)
-    let invalid_head = Clause::fact(Term::Variable("X".to_string()));
+    let invalid_head = Clause::fact(Term::var("X"));
     
     // Invalid: singleton variable (Y appears only once - likely a typo)
     let singleton = Clause::rule(
-        Term::Compound("pred".to_string(), vec![
-            Term::Variable("X".to_string())
+        Term::compound("pred", vec![
+            Term::var("X")
         ]),
         vec![
-            Term::Compound("other".to_string(), vec![
-                Term::Variable("Y".to_string()) // Y appears only here
+            Term::compound("other", vec![
+                Term::var("Y") // Y appears only here
             ])
         ]
     );
@@ -553,12 +553,12 @@ fn test_clause_utils_with_underscore_variables() {
     // In Prolog, _Variable is intentionally singleton (don't-care variable)
     
     let clause = Clause::rule(
-        Term::Compound("pred".to_string(), vec![
-            Term::Variable("X".to_string())
+        Term::compound("pred", vec![
+            Term::var("X")
         ]),
         vec![
-            Term::Compound("other".to_string(), vec![
-                Term::Variable("_Temp".to_string()) // Underscore prefix - OK to be singleton
+            Term::compound("other", vec![
+                Term::var("_Temp") // Underscore prefix - OK to be singleton
             ])
         ]
     );
@@ -784,7 +784,7 @@ fn test_edge_case_empty_inputs() {
     // Test all functions with empty inputs
     
     // Empty term collections - no variables to find
-    assert!(TermUtils::get_all_variables(&Term::Atom("a".to_string())).is_empty());
+    assert!(TermUtils::get_all_variables(&Term::atom("a")).is_empty());
     
     // Empty clause list - nothing to group or analyze
     let empty_clauses: Vec<Clause> = vec![];
@@ -809,8 +809,8 @@ fn test_edge_case_circular_references() {
     
     // Create a directly recursive clause (loop calls loop)
     let recursive_clause = Clause::rule(
-        Term::Compound("loop".to_string(), vec![Term::Variable("X".to_string())]),
-        vec![Term::Compound("loop".to_string(), vec![Term::Variable("X".to_string())])]
+        Term::compound("loop", vec![Term::var("X")]),
+        vec![Term::compound("loop", vec![Term::var("X")])]
     );
     
     let clauses = vec![recursive_clause];
@@ -826,9 +826,9 @@ fn test_edge_case_very_deep_nesting() {
     // This tests stack safety and performance with deep recursion
     
     // Create a term nested 100 levels deep
-    let mut term = Term::Atom("base".to_string());
+    let mut term = Term::atom("base");
     for i in 0..100 {
-        term = Term::Compound(format!("f{}", i), vec![term]);
+        term = Term::compound(format!("f{}", i), vec![term]);
     }
     
     // Should handle deep nesting without stack overflow
@@ -857,7 +857,7 @@ fn test_edge_case_large_collections() {
     // Test grouping with many clauses
     let mut many_clauses = Vec::new();
     for i in 0..100 {
-        many_clauses.push(Clause::fact(Term::Compound(
+        many_clauses.push(Clause::fact(Term::compound(
             format!("pred{}", i),
             vec![Term::Number(i as i64)]
         )));
@@ -873,11 +873,11 @@ fn test_edge_case_special_characters_in_atoms() {
     // Test formatting with atoms containing special characters
     
     // Atoms can contain various characters in Prolog
-    let special = Term::Atom("atom-with-special_chars!".to_string());
+    let special = Term::atom("atom-with-special_chars!");
     assert_eq!(PrettyPrinter::format_term(&special, 0), "atom-with-special_chars!");
     
     // Test empty string atom (unusual but valid)
-    let empty = Term::Atom("".to_string());
+    let empty = Term::atom("");
     assert_eq!(PrettyPrinter::format_term(&empty, 0), "");
 }
 
@@ -899,9 +899,9 @@ fn test_replace_variable_with_self_reference() {
     // Test replacing a variable with a term containing that same variable
     // This creates a kind of expansion but not infinite recursion
     
-    let term = Term::Variable("X".to_string());
-    let replacement = Term::Compound("f".to_string(), vec![
-        Term::Variable("X".to_string())  // Contains X
+    let term = Term::var("X");
+    let replacement = Term::compound("f", vec![
+        Term::var("X")  // Contains X
     ]);
     
     // Replace X with f(X) - creates f(X) where X was
@@ -910,7 +910,7 @@ fn test_replace_variable_with_self_reference() {
         Term::Compound(functor, args) => {
             assert_eq!(functor, "f");
             // The X inside remains as-is (no infinite recursion)
-            assert_eq!(args[0], Term::Variable("X".to_string()));
+            assert_eq!(args[0], Term::var("X"));
         }
         _ => panic!("Expected compound"),
     }

@@ -37,10 +37,10 @@ impl PrettyPrinter {
         
         match term {
             // Atoms are simply their string representation
-            Term::Atom(name) => name.clone(),
-            
+            Term::Atom(name) => name.to_string(),
+
             // Variables are their name (e.g., "X", "Y", "_temp")
-            Term::Variable(name) => name.clone(),
+            Term::Variable(name) => name.to_string(),
             
             // Numbers are converted to string representation
             Term::Number(n) => n.to_string(),
@@ -180,7 +180,7 @@ impl PrettyPrinter {
         // Expand column widths based on actual values in solutions
         for solution in solutions {
             for var in variables {
-                if let Some(term) = solution.get(var) {
+                if let Some(term) = solution.get(var.as_str()) {
                     // Format the term and check its length
                     let term_str = Self::format_term(term, 0);
                     let current_width = col_widths.get(var).unwrap_or(&0);
@@ -222,7 +222,7 @@ impl PrettyPrinter {
                 }
                 let width = col_widths.get(var).copied().unwrap_or(var.len());
                 
-                if let Some(term) = solution.get(var) {
+                if let Some(term) = solution.get(var.as_str()) {
                     // Variable has a binding in this solution
                     let term_str = Self::format_term(term, 0);
                     result.push_str(&format!("{:width$}", term_str, width = width));
@@ -261,11 +261,11 @@ impl TermUtils {
             Term::Variable(var) => {
                 // Found a variable, add it to the set
                 // HashSet automatically handles duplicates
-                vars.insert(var.clone());
+                vars.insert(var.to_string());
             }
             Term::Compound(_, args) => {
                 // Recursively collect from all arguments
-                for arg in args {
+                for arg in args.iter() {
                     Self::collect_variables(arg, vars);
                 }
             }
@@ -351,7 +351,7 @@ impl TermUtils {
                 let new_args: Vec<Term> = args.iter()
                     .map(|arg| Self::replace_variable(arg, var_name, replacement))
                     .collect();
-                Term::Compound(functor.clone(), new_args)
+                Term::compound(functor.clone(), new_args)
             }
             
             // Other terms (atoms, numbers, different variables) remain unchanged
@@ -421,8 +421,8 @@ impl TermUtils {
         // Add 2: .(2, .(3, []))
         // Add 1: .(1, .(2, .(3, [])))
         elements.into_iter().rev().fold(
-            Term::Atom("[]".to_string()),  // Initial value: empty list
-            |acc, elem| Term::Compound(".".to_string(), vec![elem, acc])
+            Term::atom("[]"),  // Initial value: empty list
+            |acc, elem| Term::compound(".", vec![elem, acc])
         )
     }
     

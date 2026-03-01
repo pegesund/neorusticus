@@ -56,7 +56,7 @@ fn test_parse_atoms() {
     // This test verifies that a simple atom is correctly parsed into an Atom term.
     
     let term = parse_term_string("hello").unwrap();
-    assert_eq!(term, Term::Atom("hello".to_string()));
+    assert_eq!(term, Term::atom("hello"));
 }
 
 #[test]
@@ -72,11 +72,11 @@ fn test_parse_variables() {
     
     // Standard variable starting with uppercase
     let term = parse_term_string("X").unwrap();
-    assert_eq!(term, Term::Variable("X".to_string()));
+    assert_eq!(term, Term::var("X"));
     
     // Underscore variable (often used for "don't care" values)
     let term = parse_term_string("_var").unwrap();
-    assert_eq!(term, Term::Variable("_var".to_string()));
+    assert_eq!(term, Term::var("_var"));
 }
 
 #[test]
@@ -113,8 +113,8 @@ fn test_parse_compound_terms() {
         Term::Compound(functor, args) => {
             assert_eq!(functor, "foo");
             assert_eq!(args.len(), 2);
-            assert_eq!(args[0], Term::Atom("bar".to_string()));  // First arg is an atom
-            assert_eq!(args[1], Term::Variable("X".to_string())); // Second arg is a variable
+            assert_eq!(args[0], Term::atom("bar"));  // First arg is an atom
+            assert_eq!(args[1], Term::var("X")); // Second arg is a variable
         }
         _ => panic!("Expected compound term"),
     }
@@ -133,7 +133,7 @@ fn test_parse_lists() {
     
     // Empty list - special atom
     let term = parse_term_string("[]").unwrap();
-    assert_eq!(term, Term::Atom("[]".to_string()));
+    assert_eq!(term, Term::atom("[]"));
     
     // Simple list with elements
     // Should be parsed into nested dot structures
@@ -149,8 +149,8 @@ fn test_parse_lists() {
         Term::Compound(functor, args) => {
             assert_eq!(functor, ".");  // The dot functor represents cons
             assert_eq!(args.len(), 2);
-            assert_eq!(args[0], Term::Variable("H".to_string())); // Head
-            assert_eq!(args[1], Term::Variable("T".to_string())); // Tail
+            assert_eq!(args[0], Term::var("H")); // Head
+            assert_eq!(args[1], Term::var("T")); // Tail
         }
         _ => panic!("Expected compound term for list"),
     }
@@ -201,7 +201,7 @@ fn test_parse_comparison() {
     match term {
         Term::Compound(op, args) => {
             assert_eq!(op, ">");
-            assert_eq!(args[0], Term::Variable("X".to_string()));
+            assert_eq!(args[0], Term::var("X"));
             assert_eq!(args[1], Term::Number(5));
         }
         _ => panic!("Expected compound term"),
@@ -225,8 +225,8 @@ fn test_parse_unification() {
     match term {
         Term::Compound(op, args) => {
             assert_eq!(op, "=");
-            assert_eq!(args[0], Term::Variable("X".to_string()));
-            assert_eq!(args[1], Term::Atom("hello".to_string()));
+            assert_eq!(args[0], Term::var("X"));
+            assert_eq!(args[1], Term::atom("hello"));
         }
         _ => panic!("Expected compound term"),
     }
@@ -236,7 +236,7 @@ fn test_parse_unification() {
     match term {
         Term::Compound(op, args) => {
             assert_eq!(op, "is");
-            assert_eq!(args[0], Term::Variable("Y".to_string()));
+            assert_eq!(args[0], Term::var("Y"));
             // args[1] should be the parsed arithmetic expression (2 + 3)
             // We don't check its structure here, but it should be a compound term
         }
@@ -301,7 +301,7 @@ fn test_parse_cut() {
     // This test verifies the cut is recognized and parsed correctly.
     
     let term = parse_term_string("!").unwrap();
-    assert_eq!(term, Term::Atom("!".to_string()));
+    assert_eq!(term, Term::atom("!"));
 }
 
 #[test]
@@ -525,13 +525,13 @@ fn test_complex_list_patterns() {
     let term = parse_term_string("[H1, H2|T]").unwrap();
     match term {
         Term::Compound(functor, args) if functor == "." => {
-            assert_eq!(args[0], Term::Variable("H1".to_string()));
+            assert_eq!(args[0], Term::var("H1"));
             
             // The tail should be another dot structure
             match &args[1] {
                 Term::Compound(f2, args2) if f2 == "." => {
-                    assert_eq!(args2[0], Term::Variable("H2".to_string()));
-                    assert_eq!(args2[1], Term::Variable("T".to_string()));
+                    assert_eq!(args2[0], Term::var("H2"));
+                    assert_eq!(args2[1], Term::var("T"));
                 }
                 _ => panic!("Expected nested list structure"),
             }
@@ -604,13 +604,13 @@ fn test_validate_clause_head() {
     // This ensures semantic correctness of Prolog programs.
     
     // Valid heads
-    assert!(Parser::validate_clause_head(&Term::Atom("foo".to_string())).is_ok());
-    assert!(Parser::validate_clause_head(&Term::Compound("foo".to_string(), vec![
-        Term::Variable("X".to_string())
+    assert!(Parser::validate_clause_head(&Term::atom("foo")).is_ok());
+    assert!(Parser::validate_clause_head(&Term::compound("foo", vec![
+        Term::var("X")
     ])).is_ok());
     
     // Invalid heads
-    assert!(Parser::validate_clause_head(&Term::Variable("X".to_string())).is_err());
+    assert!(Parser::validate_clause_head(&Term::var("X")).is_err());
     assert!(Parser::validate_clause_head(&Term::Number(42)).is_err());
 }
 
@@ -697,13 +697,13 @@ fn test_mixed_operators() {
     match term {
         Term::Compound(op, args) => {
             assert_eq!(op, "=");  // Unification at top level
-            assert_eq!(args[0], Term::Variable("X".to_string()));
+            assert_eq!(args[0], Term::var("X"));
             
             // Right side: Y + (2 * 3)
             match &args[1] {
                 Term::Compound(plus_op, plus_args) => {
                     assert_eq!(plus_op, "+");
-                    assert_eq!(plus_args[0], Term::Variable("Y".to_string()));
+                    assert_eq!(plus_args[0], Term::var("Y"));
                     
                     // Multiplication nested deeper
                     match &plus_args[1] {
@@ -994,7 +994,7 @@ fn test_anonymous_variable_renaming() {
 
     // Single anonymous variable
     let term = parse_term_string("_").unwrap();
-    assert_eq!(term, Term::Variable("_G1".to_string()));
+    assert_eq!(term, Term::var("_G1"));
 
     // Multiple anonymous variables in a compound term
     let term = parse_term_string("foo(_, _, _)").unwrap();
@@ -1002,9 +1002,9 @@ fn test_anonymous_variable_renaming() {
         assert_eq!(functor, "foo");
         assert_eq!(args.len(), 3);
         // Each _ should be renamed to a different variable
-        assert_eq!(args[0], Term::Variable("_G1".to_string()));
-        assert_eq!(args[1], Term::Variable("_G2".to_string()));
-        assert_eq!(args[2], Term::Variable("_G3".to_string()));
+        assert_eq!(args[0], Term::var("_G1"));
+        assert_eq!(args[1], Term::var("_G2"));
+        assert_eq!(args[2], Term::var("_G3"));
     } else {
         panic!("Expected compound term");
     }
@@ -1021,9 +1021,9 @@ fn test_anonymous_variable_in_clause() {
         assert_eq!(functor, "test");
         assert_eq!(args.len(), 3);
         // Verify each anonymous variable got a unique name
-        assert_eq!(args[0], Term::Variable("_G1".to_string()));
-        assert_eq!(args[1], Term::Variable("_G2".to_string()));
-        assert_eq!(args[2], Term::Variable("_G3".to_string()));
+        assert_eq!(args[0], Term::var("_G1"));
+        assert_eq!(args[1], Term::var("_G2"));
+        assert_eq!(args[2], Term::var("_G3"));
     } else {
         panic!("Expected compound term as head");
     }
@@ -1042,8 +1042,8 @@ fn test_anonymous_variable_in_rule() {
     // Check head
     if let Term::Compound(functor, args) = &clause.head {
         assert_eq!(functor, "parent");
-        assert_eq!(args[0], Term::Variable("X".to_string()));
-        assert_eq!(args[1], Term::Variable("Y".to_string()));
+        assert_eq!(args[0], Term::var("X"));
+        assert_eq!(args[1], Term::var("Y"));
     } else {
         panic!("Expected compound head");
     }
@@ -1054,8 +1054,8 @@ fn test_anonymous_variable_in_rule() {
     // First goal: mother(_, Y) -> mother(_G1, Y)
     if let Term::Compound(functor, args) = &clause.body[0] {
         assert_eq!(functor, "mother");
-        assert_eq!(args[0], Term::Variable("_G1".to_string()));
-        assert_eq!(args[1], Term::Variable("Y".to_string()));
+        assert_eq!(args[0], Term::var("_G1"));
+        assert_eq!(args[1], Term::var("Y"));
     } else {
         panic!("Expected compound term in first goal");
     }
@@ -1063,8 +1063,8 @@ fn test_anonymous_variable_in_rule() {
     // Second goal: father(_, X) -> father(_G2, X)
     if let Term::Compound(functor, args) = &clause.body[1] {
         assert_eq!(functor, "father");
-        assert_eq!(args[0], Term::Variable("_G2".to_string()));
-        assert_eq!(args[1], Term::Variable("X".to_string()));
+        assert_eq!(args[0], Term::var("_G2"));
+        assert_eq!(args[1], Term::var("X"));
     } else {
         panic!("Expected compound term in second goal");
     }
@@ -1080,9 +1080,9 @@ fn test_named_underscore_variables() {
         assert_eq!(functor, "foo");
         assert_eq!(args.len(), 3);
         // Named underscore variables should remain unchanged
-        assert_eq!(args[0], Term::Variable("_temp".to_string()));
-        assert_eq!(args[1], Term::Variable("_123".to_string()));
-        assert_eq!(args[2], Term::Variable("_var".to_string()));
+        assert_eq!(args[0], Term::var("_temp"));
+        assert_eq!(args[1], Term::var("_123"));
+        assert_eq!(args[2], Term::var("_var"));
     } else {
         panic!("Expected compound term");
     }
@@ -1097,11 +1097,11 @@ fn test_mixed_anonymous_and_named_variables() {
     if let Term::Compound(functor, args) = term {
         assert_eq!(functor, "bar");
         assert_eq!(args.len(), 5);
-        assert_eq!(args[0], Term::Variable("X".to_string()));        // Regular variable
-        assert_eq!(args[1], Term::Variable("_G1".to_string()));      // First anonymous
-        assert_eq!(args[2], Term::Variable("_temp".to_string()));    // Named underscore
-        assert_eq!(args[3], Term::Variable("Y".to_string()));        // Regular variable
-        assert_eq!(args[4], Term::Variable("_G2".to_string()));      // Second anonymous
+        assert_eq!(args[0], Term::var("X"));        // Regular variable
+        assert_eq!(args[1], Term::var("_G1"));      // First anonymous
+        assert_eq!(args[2], Term::var("_temp"));    // Named underscore
+        assert_eq!(args[3], Term::var("Y"));        // Regular variable
+        assert_eq!(args[4], Term::var("_G2"));      // Second anonymous
     } else {
         panic!("Expected compound term");
     }
@@ -1117,15 +1117,15 @@ fn test_anonymous_variable_in_list() {
     // Lists are represented as nested dot notation
     if let Term::Compound(functor, args) = &term {
         assert_eq!(functor, ".");
-        assert_eq!(args[0], Term::Variable("_G1".to_string()));
+        assert_eq!(args[0], Term::var("_G1"));
 
         if let Term::Compound(functor2, args2) = &args[1] {
             assert_eq!(functor2, ".");
-            assert_eq!(args2[0], Term::Variable("_G2".to_string()));
+            assert_eq!(args2[0], Term::var("_G2"));
 
             if let Term::Compound(functor3, args3) = &args2[1] {
                 assert_eq!(functor3, ".");
-                assert_eq!(args3[0], Term::Variable("X".to_string()));
+                assert_eq!(args3[0], Term::var("X"));
             }
         }
     }
@@ -1149,10 +1149,209 @@ fn test_anonymous_variable_counter_increments() {
 
     // Check that the counter incremented between clauses
     if let Term::Compound(_, args1) = &clause1.head {
-        assert_eq!(args1[0], Term::Variable("_G1".to_string()));
+        assert_eq!(args1[0], Term::var("_G1"));
     }
 
     if let Term::Compound(_, args2) = &clause2.head {
-        assert_eq!(args2[0], Term::Variable("_G2".to_string()));
+        assert_eq!(args2[0], Term::var("_G2"));
+    }
+}
+
+// =============================================================================
+// Tests for new operators: ;, ->, \+, ==, \==
+// =============================================================================
+
+#[test]
+fn test_parse_disjunction() {
+    let term = parse_term_string("a ; b").unwrap();
+    assert_eq!(term, Term::compound(";",
+        vec![Term::atom("a"), Term::atom("b")]));
+}
+
+#[test]
+fn test_parse_if_then() {
+    let term = parse_term_string("a -> b").unwrap();
+    assert_eq!(term, Term::compound("->",
+        vec![Term::atom("a"), Term::atom("b")]));
+}
+
+#[test]
+fn test_parse_if_then_else() {
+    let term = parse_term_string("(a -> b ; c)").unwrap();
+    assert_eq!(term, Term::compound(";", vec![
+        Term::compound("->",
+            vec![Term::atom("a"), Term::atom("b")]),
+        Term::atom("c"),
+    ]));
+}
+
+#[test]
+fn test_parse_negation_as_failure() {
+    let term = parse_term_string("\\+ foo(X)").unwrap();
+    match &term {
+        Term::Compound(name, args) => {
+            assert_eq!(name, "\\+");
+            assert_eq!(args.len(), 1);
+            match &args[0] {
+                Term::Compound(fname, fargs) => {
+                    assert_eq!(fname, "foo");
+                    assert_eq!(fargs.len(), 1);
+                }
+                _ => panic!("Expected compound foo(X)"),
+            }
+        }
+        _ => panic!("Expected \\+ compound"),
+    }
+}
+
+#[test]
+fn test_parse_negation_with_unification() {
+    // \+ X = Y parses as \+(=(X, Y)) because \+ (900) binds looser than = (700)
+    let term = parse_term_string("\\+ X = Y").unwrap();
+    match &term {
+        Term::Compound(name, args) if name == "\\+" => {
+            match &args[0] {
+                Term::Compound(op, _) => assert_eq!(op, "="),
+                _ => panic!("Expected = inside \\+"),
+            }
+        }
+        _ => panic!("Expected \\+ compound, got {:?}", term),
+    }
+}
+
+#[test]
+fn test_parse_structural_equality() {
+    let term = parse_term_string("X == Y").unwrap();
+    assert_eq!(term, Term::compound("==",
+        vec![Term::var("X"), Term::var("Y")]));
+}
+
+#[test]
+fn test_parse_structural_inequality() {
+    let term = parse_term_string("X \\== Y").unwrap();
+    assert_eq!(term, Term::compound("\\==",
+        vec![Term::var("X"), Term::var("Y")]));
+}
+
+#[test]
+fn test_parse_conjunction_in_rule_body() {
+    // head :- a, b, c. should produce body [a, b, c]
+    let input = "head :- a, b, c.";
+    let mut tokenizer = Tokenizer::new(input);
+    let tokens = tokenizer.tokenize().unwrap();
+    let mut parser = Parser::new(tokens);
+    let clause = parser.parse_clause().unwrap();
+    assert_eq!(clause.body.len(), 3);
+    assert_eq!(clause.body[0], Term::atom("a"));
+    assert_eq!(clause.body[1], Term::atom("b"));
+    assert_eq!(clause.body[2], Term::atom("c"));
+}
+
+#[test]
+fn test_parse_disjunction_in_rule_body() {
+    // head :- a, b ; c, d. should produce body with one disjunction goal
+    // Because ; (1100) binds looser than , (1000):
+    // parsed as ;(,(a, b), ,(c, d))
+    let input = "head :- a, b ; c, d.";
+    let mut tokenizer = Tokenizer::new(input);
+    let tokens = tokenizer.tokenize().unwrap();
+    let mut parser = Parser::new(tokens);
+    let clause = parser.parse_clause().unwrap();
+    // The whole body is one disjunction goal
+    assert_eq!(clause.body.len(), 1);
+    match &clause.body[0] {
+        Term::Compound(name, args) => {
+            assert_eq!(name, ";");
+            assert_eq!(args.len(), 2);
+            // Left branch: ,(a, b)
+            match &args[0] {
+                Term::Compound(n, a) => {
+                    assert_eq!(n, ",");
+                    assert_eq!(a.len(), 2);
+                }
+                _ => panic!("Expected conjunction on left of ;"),
+            }
+        }
+        _ => panic!("Expected disjunction goal"),
+    }
+}
+
+#[test]
+fn test_parse_parenthesized_if_then_else_in_body() {
+    // head :- a, (X > 0 -> b ; c), d. should produce [a, ;(->(X>0, b), c), d]
+    let input = "head :- a, (X > 0 -> b ; c), d.";
+    let mut tokenizer = Tokenizer::new(input);
+    let tokens = tokenizer.tokenize().unwrap();
+    let mut parser = Parser::new(tokens);
+    let clause = parser.parse_clause().unwrap();
+    assert_eq!(clause.body.len(), 3);
+    assert_eq!(clause.body[0], Term::atom("a"));
+    assert_eq!(clause.body[2], Term::atom("d"));
+    // Middle goal is the if-then-else
+    match &clause.body[1] {
+        Term::Compound(name, _) => assert_eq!(name, ";"),
+        _ => panic!("Expected ; in middle goal"),
+    }
+}
+
+#[test]
+fn test_parse_compound_args_no_conjunction() {
+    // foo(a, b, c) should parse as foo with 3 separate arguments
+    let term = parse_term_string("foo(a, b, c)").unwrap();
+    match term {
+        Term::Compound(name, args) => {
+            assert_eq!(name, "foo");
+            assert_eq!(args.len(), 3);
+            assert_eq!(args[0], Term::atom("a"));
+            assert_eq!(args[1], Term::atom("b"));
+            assert_eq!(args[2], Term::atom("c"));
+        }
+        _ => panic!("Expected compound term"),
+    }
+}
+
+#[test]
+fn test_parse_negation_in_argument() {
+    // foo(\+ bar) should parse as foo(\+(bar))
+    let term = parse_term_string("foo(\\+ bar)").unwrap();
+    match term {
+        Term::Compound(name, args) => {
+            assert_eq!(name, "foo");
+            assert_eq!(args.len(), 1);
+            match &args[0] {
+                Term::Compound(n, a) => {
+                    assert_eq!(n, "\\+");
+                    assert_eq!(a[0], Term::atom("bar"));
+                }
+                _ => panic!("Expected \\+ in argument"),
+            }
+        }
+        _ => panic!("Expected compound"),
+    }
+}
+
+#[test]
+fn test_parse_list_elements_no_conjunction() {
+    // [a, b, c] should be a proper list, not conjunction
+    let term = parse_term_string("[a, b, c]").unwrap();
+    // Should be .(a, .(b, .(c, [])))
+    match &term {
+        Term::Compound(dot1, args1) if dot1 == "." => {
+            assert_eq!(args1[0], Term::atom("a"));
+            match &args1[1] {
+                Term::Compound(dot2, args2) if dot2 == "." => {
+                    assert_eq!(args2[0], Term::atom("b"));
+                    match &args2[1] {
+                        Term::Compound(dot3, args3) if dot3 == "." => {
+                            assert_eq!(args3[0], Term::atom("c"));
+                            assert_eq!(args3[1], Term::atom("[]"));
+                        }
+                        _ => panic!("Expected third cons cell"),
+                    }
+                }
+                _ => panic!("Expected second cons cell"),
+            }
+        }
+        _ => panic!("Expected list structure, got {:?}", term),
     }
 }

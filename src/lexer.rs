@@ -75,6 +75,16 @@ pub enum Token {
     Unify,
     /// Non-unification '\\='
     NotUnify,
+    /// Structural equality '=='
+    StructEq,
+    /// Structural inequality '\\=='
+    StructNeq,
+    /// Negation-as-failure '\\+'
+    NotProvable,
+    /// Semicolon ';' (disjunction)
+    Semicolon,
+    /// Arrow '->' (if-then)
+    Arrow,
     /// Arithmetic evaluation 'is'
     Is,
     /// Modulo 'mod'
@@ -117,6 +127,11 @@ impl Token {
             Token::ArithNeq => "'=\\='",
             Token::Unify => "'='",
             Token::NotUnify => "'\\='",
+            Token::StructEq => "'=='",
+            Token::StructNeq => "'\\=='",
+            Token::NotProvable => "'\\+'",
+            Token::Semicolon => "';'",
+            Token::Arrow => "'->'",
             Token::Is => "'is'",
             Token::Mod => "'mod'",
             Token::Eof => "end of file",
@@ -130,9 +145,10 @@ impl Token {
     /// at the beginning of an expression context. For example, a closing
     /// parenthesis ')' cannot start an expression, but an atom or number can.
     pub fn can_start_expression(&self) -> bool {
-        matches!(self, 
-            Token::Atom(_) | Token::Variable(_) | Token::Number(_) | 
-            Token::LeftParen | Token::LeftBracket | Token::Cut
+        matches!(self,
+            Token::Atom(_) | Token::Variable(_) | Token::Number(_) |
+            Token::LeftParen | Token::LeftBracket | Token::Cut |
+            Token::NotProvable
         )
     }
 }
@@ -270,13 +286,14 @@ impl Tokenizer {
                     self.advance();
                 }
                 '-' => {
-                    // Minus is special: could be subtraction operator or negative number
-                    // Check if the next character is a digit to determine which
-                    if self.peek_ahead_for_digit() {
-                        // It's a negative number like -42
+                    // Minus: could be '->' (arrow), negative number, or subtraction
+                    if self.position + 1 < self.input.len() && self.input[self.position + 1] == '>' {
+                        tokens.push(Token::Arrow);
+                        self.advance();
+                        self.advance();
+                    } else if self.peek_ahead_for_digit() {
                         tokens.push(self.read_negative_number()?);
                     } else {
-                        // It's the subtraction operator
                         tokens.push(Token::Minus);
                         self.advance();
                     }
@@ -360,6 +377,10 @@ impl Tokenizer {
                                 expected: Some(vec!["=\\=".to_string()]),
                             });
                         }
+                    } else if self.current_char() == '=' {
+                        // '==' structural equality
+                        tokens.push(Token::StructEq);
+                        self.advance();
                     } else {
                         // Just '=' by itself is unification
                         tokens.push(Token::Unify);
@@ -368,18 +389,28 @@ impl Tokenizer {
                 
                 // === Operators starting with '\' ===
                 '\\' => {
-                    // '\=' is not-unifiable operator
-                    let pos = self.current_position();
+                    // '\=' not-unifiable, '\+' negation, '\==' structural inequality
                     self.advance();
                     if self.current_char() == '=' {
-                        tokens.push(Token::NotUnify);
+                        self.advance();
+                        if self.current_char() == '=' {
+                            // '\=='
+                            tokens.push(Token::StructNeq);
+                            self.advance();
+                        } else {
+                            // '\='
+                            tokens.push(Token::NotUnify);
+                        }
+                    } else if self.current_char() == '+' {
+                        // '\+'
+                        tokens.push(Token::NotProvable);
                         self.advance();
                     } else {
                         // '\' by itself is invalid
                         return Err(ParseError::UnexpectedToken {
                             token: "\\".to_string(),
-                            position: pos,
-                            expected: Some(vec!["\\=".to_string()]),
+                            position: self.current_position(),
+                            expected: Some(vec!["\\=".to_string(), "\\+".to_string(), "\\==".to_string()]),
                         });
                     }
                 }
@@ -402,6 +433,12 @@ impl Tokenizer {
                     }
                 }
                 
+                // === Disjunction ===
+                ';' => {
+                    tokens.push(Token::Semicolon);
+                    self.advance();
+                }
+
                 // === Comments ===
                 '%' => {
                     // '%' starts a single-line comment in Prolog
@@ -421,7 +458,7 @@ impl Tokenizer {
                     // Variable (starts with uppercase or underscore)
                     tokens.push(Token::Variable(self.read_identifier()?));
                 }
-                _ if ch.is_ascii_lowercase() => {
+                _ if ch.is_ascii_lowercase() || (ch.is_alphabetic() && ch.is_lowercase()) => {
                     // Could be an atom or a keyword (is, mod)
                     let identifier = self.read_identifier()?;
                     match identifier.as_str() {

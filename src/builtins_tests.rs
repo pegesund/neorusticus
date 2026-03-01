@@ -68,8 +68,8 @@ fn test_arithmetic_is() {
     let mut solutions = Vec::new();
     
     // Create the terms: X (variable) and 2 + 3 (arithmetic expression)
-    let left = Term::Variable("X".to_string());
-    let right = Term::Compound("+".to_string(), vec![
+    let left = Term::var("X");
+    let right = Term::compound("+", vec![
         Term::Number(2),
         Term::Number(3)
     ]);
@@ -116,8 +116,8 @@ fn test_unification() {
     let mut solutions = Vec::new();
     
     // Create terms: X (variable) and 'hello' (atom)
-    let term1 = Term::Variable("X".to_string());
-    let term2 = Term::Atom("hello".to_string());
+    let term1 = Term::var("X");
+    let term2 = Term::atom("hello");
     
     // Execute: X = hello
     // This should bind X to 'hello'
@@ -125,7 +125,7 @@ fn test_unification() {
     
     // Verify we got a solution with X bound to 'hello'
     assert_eq!(solutions.len(), 1);
-    assert_eq!(solutions[0].get("X"), Some(&Term::Atom("hello".to_string())));
+    assert_eq!(solutions[0].get("X"), Some(&Term::atom("hello")));
 }
 
 #[test]
@@ -137,8 +137,8 @@ fn test_type_checking() {
     let mut solutions = Vec::new();
     
     // Create test terms
-    let var = Term::Variable("X".to_string());
-    let atom = Term::Atom("hello".to_string());
+    let var = Term::var("X");
+    let atom = Term::atom("hello");
     
     // Test var/1 - checks if term is an unbound variable
     // var(X) should succeed because X is unbound
@@ -169,7 +169,7 @@ fn test_list_append() {
     // This creates the internal Prolog list structure: .(1, .(2, []))
     let list1 = Term::from_list(vec![Term::Number(1), Term::Number(2)]);
     let list2 = Term::from_list(vec![Term::Number(3)]);
-    let result = Term::Variable("X".to_string());
+    let result = Term::var("X");
     
     // Execute: append([1,2], [3], X)
     BuiltinPredicates::handle_append(&list1, &list2, &result, &mut subst, &mut solutions).unwrap();
@@ -235,7 +235,7 @@ fn test_list_length() {
     
     // Create a list [1,2,3]
     let list = Term::from_list(vec![Term::Number(1), Term::Number(2), Term::Number(3)]);
-    let length = Term::Variable("L".to_string());
+    let length = Term::var("L");
     
     // Execute: length([1,2,3], L)
     // Should bind L to 3
@@ -255,20 +255,20 @@ fn test_control_predicates() {
     let mut context = create_test_context();
     
     // Test true/0 - always succeeds
-    let true_goal = Term::Atom("true".to_string());
+    let true_goal = Term::atom("true");
     BuiltinPredicates::execute(&true_goal, &mut subst, &mut solutions, &mut context).unwrap();
     assert_eq!(solutions.len(), 1);  // Should succeed with one solution
     
     // Test fail/0 - always fails
     solutions.clear();
-    let fail_goal = Term::Atom("fail".to_string());
+    let fail_goal = Term::atom("fail");
     BuiltinPredicates::execute(&fail_goal, &mut subst, &mut solutions, &mut context).unwrap();
     assert_eq!(solutions.len(), 0);  // Should fail with no solutions
     
     // Test cut/0 (!) - succeeds and prevents backtracking
     solutions.clear();
     context.reset_cut();  // Reset cut flag from previous tests
-    let cut_goal = Term::Atom("!".to_string());
+    let cut_goal = Term::atom("!");
     BuiltinPredicates::execute(&cut_goal, &mut subst, &mut solutions, &mut context).unwrap();
     assert_eq!(solutions.len(), 1);  // Should succeed
     assert!(context.is_cut_called());  // Should set the cut flag
@@ -280,8 +280,8 @@ fn test_arithmetic_evaluation() {
     // This is the core arithmetic evaluator used by 'is' and comparison operators
     
     // Create expression: (2 * 3) + 4
-    let expr = Term::Compound("+".to_string(), vec![
-        Term::Compound("*".to_string(), vec![Term::Number(2), Term::Number(3)]),
+    let expr = Term::compound("+", vec![
+        Term::compound("*", vec![Term::Number(2), Term::Number(3)]),
         Term::Number(4)
     ]);
     
@@ -299,7 +299,7 @@ fn test_division_by_zero() {
     // Tests that division by zero is properly detected and reported
     
     // Create expression: 5 // 0 (integer division by zero)
-    let expr = Term::Compound("//".to_string(), vec![
+    let expr = Term::compound("//", vec![
         Term::Number(5),
         Term::Number(0)
     ]);
@@ -324,8 +324,8 @@ fn test_uninstantiated_variable_error() {
     // In Prolog, you can't do arithmetic with unbound variables
     
     // Create expression: X + 1 where X is unbound
-    let expr = Term::Compound("+".to_string(), vec![
-        Term::Variable("X".to_string()),
+    let expr = Term::compound("+", vec![
+        Term::var("X"),
         Term::Number(1)
     ]);
     
@@ -373,19 +373,19 @@ fn test_arithmetic_operators() {
     let subst = HashMap::new();
     
     // Test subtraction: 10 - 3 = 7
-    let expr = Term::Compound("-".to_string(), vec![Term::Number(10), Term::Number(3)]);
+    let expr = Term::compound("-", vec![Term::Number(10), Term::Number(3)]);
     assert_eq!(BuiltinPredicates::evaluate_arithmetic(&expr, &subst).unwrap(), 7);
     
     // Test multiplication: 4 * 5 = 20
-    let expr = Term::Compound("*".to_string(), vec![Term::Number(4), Term::Number(5)]);
+    let expr = Term::compound("*", vec![Term::Number(4), Term::Number(5)]);
     assert_eq!(BuiltinPredicates::evaluate_arithmetic(&expr, &subst).unwrap(), 20);
     
     // Test modulo: 17 mod 5 = 2 (remainder of 17/5)
-    let expr = Term::Compound("mod".to_string(), vec![Term::Number(17), Term::Number(5)]);
+    let expr = Term::compound("mod", vec![Term::Number(17), Term::Number(5)]);
     assert_eq!(BuiltinPredicates::evaluate_arithmetic(&expr, &subst).unwrap(), 2);
     
     // Test unary minus: -42
-    let expr = Term::Compound("-".to_string(), vec![Term::Number(42)]);
+    let expr = Term::compound("-", vec![Term::Number(42)]);
     assert_eq!(BuiltinPredicates::evaluate_arithmetic(&expr, &subst).unwrap(), -42);
 }
 
@@ -396,25 +396,25 @@ fn test_extended_arithmetic() {
     let subst = HashMap::new();
     
     // Test abs with negative number: abs(-5) = 5
-    let expr = Term::Compound("abs".to_string(), vec![Term::Number(-5)]);
+    let expr = Term::compound("abs", vec![Term::Number(-5)]);
     assert_eq!(BuiltinPredicates::evaluate_arithmetic(&expr, &subst).unwrap(), 5);
     
     // Test abs with zero: abs(0) = 0
-    let expr = Term::Compound("abs".to_string(), vec![Term::Number(0)]);
+    let expr = Term::compound("abs", vec![Term::Number(0)]);
     assert_eq!(BuiltinPredicates::evaluate_arithmetic(&expr, &subst).unwrap(), 0);
     
     // Test abs with i64::MIN - special case that would overflow
     // abs(i64::MIN) would be i64::MAX + 1, which doesn't fit in i64
-    let expr = Term::Compound("abs".to_string(), vec![Term::Number(i64::MIN)]);
+    let expr = Term::compound("abs", vec![Term::Number(i64::MIN)]);
     let result = BuiltinPredicates::evaluate_arithmetic(&expr, &subst);
     assert!(result.is_err());
     
     // Test max: max(3, 7) = 7
-    let expr = Term::Compound("max".to_string(), vec![Term::Number(3), Term::Number(7)]);
+    let expr = Term::compound("max", vec![Term::Number(3), Term::Number(7)]);
     assert_eq!(BuiltinPredicates::evaluate_arithmetic(&expr, &subst).unwrap(), 7);
     
     // Test min: min(3, 7) = 3
-    let expr = Term::Compound("min".to_string(), vec![Term::Number(3), Term::Number(7)]);
+    let expr = Term::compound("min", vec![Term::Number(3), Term::Number(7)]);
     assert_eq!(BuiltinPredicates::evaluate_arithmetic(&expr, &subst).unwrap(), 3);
 }
 
@@ -427,27 +427,27 @@ fn test_empty_list_operations() {
     let mut subst = HashMap::new();
     let mut solutions = Vec::new();
     
-    let empty = Term::Atom("[]".to_string());
+    let empty = Term::atom("[]");
     let list = Term::from_list(vec![Term::Number(1)]);
     
     // Test append([], [1], X) - appending empty list to [1]
     // Should bind X to [1]
     solutions.clear();
-    let result = Term::Variable("X".to_string());
+    let result = Term::var("X");
     BuiltinPredicates::handle_append(&empty, &list, &result, &mut subst, &mut solutions).unwrap();
     assert_eq!(solutions.len(), 1);
     
     // Test member(X, []) - finding members of empty list
     // Should fail (no members in empty list)
     solutions.clear();
-    let element = Term::Variable("Y".to_string());
+    let element = Term::var("Y");
     BuiltinPredicates::handle_member(&element, &empty, &mut subst, &mut solutions).unwrap();
     assert_eq!(solutions.len(), 0);
     
     // Test length([], X) - length of empty list
     // Should bind X to 0
     solutions.clear();
-    let len_var = Term::Variable("L".to_string());
+    let len_var = Term::var("L");
     BuiltinPredicates::handle_length(&empty, &len_var, &mut subst, &mut solutions).unwrap();
     assert_eq!(solutions.len(), 1);
     assert_eq!(solutions[0].get("L"), Some(&Term::Number(0)));
@@ -461,7 +461,7 @@ fn test_arithmetic_overflow() {
     let subst = HashMap::new();
     
     // Test addition overflow: i64::MAX + 1
-    let expr = Term::Compound("+".to_string(), vec![
+    let expr = Term::compound("+", vec![
         Term::Number(i64::MAX),
         Term::Number(1)
     ]);
@@ -472,7 +472,7 @@ fn test_arithmetic_overflow() {
     }
     
     // Test multiplication overflow: (i64::MAX / 2) * 3
-    let expr = Term::Compound("*".to_string(), vec![
+    let expr = Term::compound("*", vec![
         Term::Number(i64::MAX / 2),
         Term::Number(3)
     ]);
@@ -481,7 +481,7 @@ fn test_arithmetic_overflow() {
     
     // Test unary minus overflow on i64::MIN
     // -i64::MIN would be i64::MAX + 1, which overflows
-    let expr = Term::Compound("-".to_string(), vec![Term::Number(i64::MIN)]);
+    let expr = Term::compound("-", vec![Term::Number(i64::MIN)]);
     let result = BuiltinPredicates::evaluate_arithmetic(&expr, &subst);
     assert!(result.is_err());
 }
@@ -495,17 +495,17 @@ fn test_invalid_list_structures() {
     
     // Test member with non-list (should error)
     let element = Term::Number(1);
-    let not_a_list = Term::Atom("not_a_list".to_string());
+    let not_a_list = Term::atom("not_a_list");
     let result = BuiltinPredicates::handle_member(&element, &not_a_list, &mut subst, &mut solutions);
     assert!(result.is_err());
     
     // Test length with non-list (should error)
-    let len_var = Term::Variable("L".to_string());
+    let len_var = Term::var("L");
     let result = BuiltinPredicates::handle_length(&not_a_list, &len_var, &mut subst, &mut solutions);
     assert!(result.is_err());
     
     // Test with uninstantiated variable as list (should error)
-    let var_list = Term::Variable("UnboundList".to_string());
+    let var_list = Term::var("UnboundList");
     let result = BuiltinPredicates::handle_member(&element, &var_list, &mut subst, &mut solutions);
     assert!(result.is_err());
     if let Err(RuntimeError::UninstantiatedVariable { variable, .. }) = result {
@@ -523,8 +523,8 @@ fn test_complex_list_operations() {
     
     // Test append(X, Y, [1,2,3]) - find all ways to split [1,2,3]
     // This is the "reverse" mode of append, very powerful in Prolog
-    let x = Term::Variable("X".to_string());
-    let y = Term::Variable("Y".to_string());
+    let x = Term::var("X");
+    let y = Term::var("Y");
     let result = Term::from_list(vec![Term::Number(1), Term::Number(2), Term::Number(3)]);
     
     BuiltinPredicates::handle_append(&x, &y, &result, &mut subst, &mut solutions).unwrap();
@@ -545,10 +545,10 @@ fn test_nested_arithmetic() {
     let subst = HashMap::new();
     
     // Test: ((2 + 3) * (4 - 1)) // 5 = (5 * 3) // 5 = 15 // 5 = 3
-    let expr = Term::Compound("//".to_string(), vec![
-        Term::Compound("*".to_string(), vec![
-            Term::Compound("+".to_string(), vec![Term::Number(2), Term::Number(3)]),
-            Term::Compound("-".to_string(), vec![Term::Number(4), Term::Number(1)])
+    let expr = Term::compound("//", vec![
+        Term::compound("*", vec![
+            Term::compound("+", vec![Term::Number(2), Term::Number(3)]),
+            Term::compound("-", vec![Term::Number(4), Term::Number(1)])
         ]),
         Term::Number(5)
     ]);
@@ -573,7 +573,7 @@ fn test_boundary_values() {
     
     // Test abs with i64::MIN - special overflow case
     // abs(i64::MIN) = i64::MAX + 1, which doesn't fit in i64
-    let expr = Term::Compound("abs".to_string(), vec![Term::Number(i64::MIN)]);
+    let expr = Term::compound("abs", vec![Term::Number(i64::MIN)]);
     let result = BuiltinPredicates::evaluate_arithmetic(&expr, &subst);
     assert!(result.is_err());
     if let Err(RuntimeError::ArithmeticError { reason, .. }) = result {
@@ -593,9 +593,9 @@ fn test_type_check_with_substitution() {
     let mut solutions = Vec::new();
     
     // Bind X to an atom
-    subst.insert("X".to_string(), Term::Atom("bound".to_string()));
+    subst.insert("X".into(), Term::atom("bound"));
     
-    let x_var = Term::Variable("X".to_string());
+    let x_var = Term::var("X");
     
     // var(X) should fail since X is bound
     BuiltinPredicates::handle_var(&x_var, &mut subst, &mut solutions);
@@ -622,11 +622,11 @@ fn test_unify_complex_terms() {
     
     // Test unifying: f(X, Y) = f(1, 2)
     // Should bind X->1 and Y->2
-    let term1 = Term::Compound("f".to_string(), vec![
-        Term::Variable("X".to_string()),
-        Term::Variable("Y".to_string())
+    let term1 = Term::compound("f", vec![
+        Term::var("X"),
+        Term::var("Y")
     ]);
-    let term2 = Term::Compound("f".to_string(), vec![
+    let term2 = Term::compound("f", vec![
         Term::Number(1),
         Term::Number(2)
     ]);
@@ -647,8 +647,8 @@ fn test_not_unify() {
     
     // Test: a \= b (different atoms)
     // Should succeed because 'a' and 'b' cannot be unified
-    let term1 = Term::Atom("a".to_string());
-    let term2 = Term::Atom("b".to_string());
+    let term1 = Term::atom("a");
+    let term2 = Term::atom("b");
     
     BuiltinPredicates::handle_not_unify(&term1, &term2, &mut subst, &mut solutions);
     assert_eq!(solutions.len(), 1); // Should succeed
@@ -665,7 +665,7 @@ fn test_modulo_by_zero() {
     // Tests that modulo by zero is properly detected
     // Like division by zero, this is an error condition
     
-    let expr = Term::Compound("mod".to_string(), vec![
+    let expr = Term::compound("mod", vec![
         Term::Number(10),
         Term::Number(0)
     ]);
@@ -707,7 +707,7 @@ fn test_error_handling_in_execute() {
     let mut context = create_test_context();
     
     // Test unknown predicate - should return PredicateNotFound error
-    let unknown_goal = Term::Compound("unknown_predicate".to_string(), vec![Term::Number(1)]);
+    let unknown_goal = Term::compound("unknown_predicate", vec![Term::Number(1)]);
     let result = BuiltinPredicates::execute(&unknown_goal, &mut subst, &mut solutions, &mut context);
     
     assert!(result.is_err());
@@ -728,7 +728,7 @@ fn test_write_predicate() {
     let mut solutions = Vec::new();
     
     // Test writing different term types
-    let atom = Term::Atom("test".to_string());
+    let atom = Term::atom("test");
     BuiltinPredicates::handle_write(&atom, &mut subst, &mut solutions);
     assert_eq!(solutions.len(), 1);  // Should succeed
     
@@ -740,8 +740,8 @@ fn test_write_predicate() {
     // Test writing with substitution applied
     // If X is bound to 'substituted', write(X) should output 'substituted'
     solutions.clear();
-    subst.insert("X".to_string(), Term::Atom("substituted".to_string()));
-    let var = Term::Variable("X".to_string());
+    subst.insert("X".into(), Term::atom("substituted"));
+    let var = Term::var("X");
     BuiltinPredicates::handle_write(&var, &mut subst, &mut solutions);
     assert_eq!(solutions.len(), 1);  // Should succeed
 }
@@ -755,7 +755,7 @@ fn test_nl_predicate() {
     let mut solutions = Vec::new();
     let mut context = create_test_context();
     
-    let nl_goal = Term::Atom("nl".to_string());
+    let nl_goal = Term::atom("nl");
     BuiltinPredicates::execute(&nl_goal, &mut subst, &mut solutions, &mut context).unwrap();
     assert_eq!(solutions.len(), 1);  // Should succeed
 }
@@ -770,7 +770,7 @@ fn test_arithmetic_equality_operators() {
     
     // Test =:= with expression that equals 5
     // (2 + 3) =:= 5 should succeed
-    let left = Term::Compound("+".to_string(), vec![Term::Number(2), Term::Number(3)]);
+    let left = Term::compound("+", vec![Term::Number(2), Term::Number(3)]);
     let right = Term::Number(5);
     BuiltinPredicates::handle_arithmetic_equal(&left, &right, &mut subst, &mut solutions).unwrap();
     assert_eq!(solutions.len(), 1);  // Should succeed
@@ -829,13 +829,13 @@ fn test_type_check_compound() {
     let mut solutions = Vec::new();
     
     // Test with actual compound term: f(1)
-    let compound = Term::Compound("f".to_string(), vec![Term::Number(1)]);
+    let compound = Term::compound("f", vec![Term::Number(1)]);
     BuiltinPredicates::handle_compound(&compound, &mut subst, &mut solutions);
     assert_eq!(solutions.len(), 1);  // Should succeed
     
     // Test with atom (should fail - atoms are not compound)
     solutions.clear();
-    let atom = Term::Atom("not_compound".to_string());
+    let atom = Term::atom("not_compound");
     BuiltinPredicates::handle_compound(&atom, &mut subst, &mut solutions);
     assert_eq!(solutions.len(), 0);  // Should fail
     
@@ -861,7 +861,7 @@ fn test_number_type_check() {
     
     // Test with variable (should fail - unbound variables are not numbers)
     solutions.clear();
-    let var = Term::Variable("X".to_string());
+    let var = Term::var("X");
     BuiltinPredicates::handle_number(&var, &mut subst, &mut solutions);
     assert_eq!(solutions.len(), 0);  // Should fail
 }
@@ -899,7 +899,7 @@ fn test_append_with_large_lists() {
     
     let list1 = Term::from_list(large_list1);
     let list2 = Term::from_list(large_list2);
-    let result = Term::Variable("Result".to_string());
+    let result = Term::var("Result");
     
     // This should complete without stack overflow due to depth limit (100)
     let result = BuiltinPredicates::handle_append(&list1, &list2, &result, &mut subst, &mut solutions);
@@ -939,15 +939,15 @@ fn test_length_with_improper_list() {
     
     // Create an improper list [1, 2 | 3]
     // This is .(1, .(2, 3)) instead of .(1, .(2, []))
-    let improper_list = Term::Compound(".".to_string(), vec![
+    let improper_list = Term::compound(".", vec![
         Term::Number(1),
-        Term::Compound(".".to_string(), vec![
+        Term::compound(".", vec![
             Term::Number(2),
             Term::Number(3)  // Should be [] for a proper list
         ])
     ]);
     
-    let len_var = Term::Variable("L".to_string());
+    let len_var = Term::var("L");
     let result = BuiltinPredicates::handle_length(&improper_list, &len_var, &mut subst, &mut solutions);
     
     // Should error on improper list
@@ -969,8 +969,8 @@ fn test_circular_reference_prevention() {
     let long_list: Vec<Term> = (0..200).map(Term::Number).collect();
     let list = Term::from_list(long_list);
     
-    let empty = Term::Atom("[]".to_string());
-    let result = Term::Variable("R".to_string());
+    let empty = Term::atom("[]");
+    let result = Term::var("R");
     
     // This should be handled safely with the depth check
     // The implementation limits recursion to 100 levels

@@ -26,11 +26,11 @@ fn test_term_creation_and_display() {
     // This verifies that the Display trait is implemented correctly for all term types
     
     // Atom: constant in Prolog like 'hello' or 'foo'
-    let atom = Term::Atom("hello".to_string());
+    let atom = Term::atom("hello");
     assert_eq!(format!("{}", atom), "hello");
     
     // Variable: starts with uppercase or underscore in Prolog
-    let var = Term::Variable("X".to_string());
+    let var = Term::var("X");
     assert_eq!(format!("{}", var), "X");
     
     // Number: integer literal
@@ -38,9 +38,9 @@ fn test_term_creation_and_display() {
     assert_eq!(format!("{}", num), "42");
     
     // Compound: functor with arguments, like foo(bar, X)
-    let compound = Term::Compound("foo".to_string(), vec![
-        Term::Atom("bar".to_string()),
-        Term::Variable("X".to_string())
+    let compound = Term::compound("foo", vec![
+        Term::atom("bar"),
+        Term::var("X")
     ]);
     assert_eq!(format!("{}", compound), "foo(bar, X)");
 }
@@ -49,7 +49,7 @@ fn test_term_creation_and_display() {
 fn test_empty_atom() {
     // Edge case: empty string as an atom
     // While unusual, empty atoms are valid in some Prolog implementations
-    let atom = Term::Atom("".to_string());
+    let atom = Term::atom("");
     assert_eq!(format!("{}", atom), "");
     assert!(atom.is_atom());
     // Empty atom still has functor/arity (with arity 0)
@@ -79,7 +79,7 @@ fn test_negative_numbers() {
 fn test_compound_with_no_args() {
     // Edge case: compound term with zero arguments
     // In Prolog, foo() is different from the atom foo
-    let compound = Term::Compound("foo".to_string(), vec![]);
+    let compound = Term::compound("foo", vec![]);
     assert_eq!(format!("{}", compound), "foo()");
     assert_eq!(compound.functor_arity(), Some(("foo", 0)));
     assert!(compound.is_compound());
@@ -90,9 +90,9 @@ fn test_deeply_nested_compound() {
     // Test deeply nested structure: f(g(h(1)))
     // Verifies that recursive structures are handled correctly
     // Also tests the size() function with nested terms
-    let nested = Term::Compound("f".to_string(), vec![
-        Term::Compound("g".to_string(), vec![
-            Term::Compound("h".to_string(), vec![
+    let nested = Term::compound("f", vec![
+        Term::compound("g", vec![
+            Term::compound("h", vec![
                 Term::Number(1)
             ])
         ])
@@ -111,18 +111,18 @@ fn test_functor_arity() {
     // In Prolog, predicates are identified by functor/arity (e.g., append/3)
     
     // Atom has functor with arity 0
-    let atom = Term::Atom("hello".to_string());
+    let atom = Term::atom("hello");
     assert_eq!(atom.functor_arity(), Some(("hello", 0)));
     
     // Compound has functor with arity equal to number of arguments
-    let compound = Term::Compound("foo".to_string(), vec![
-        Term::Atom("bar".to_string()),
-        Term::Variable("X".to_string())
+    let compound = Term::compound("foo", vec![
+        Term::atom("bar"),
+        Term::var("X")
     ]);
     assert_eq!(compound.functor_arity(), Some(("foo", 2)));
     
     // Variables don't have functors
-    let var = Term::Variable("X".to_string());
+    let var = Term::var("X");
     assert_eq!(var.functor_arity(), None);
     
     // Numbers don't have functors
@@ -139,13 +139,13 @@ fn test_type_checks() {
     // These are used throughout the codebase to determine term types
     // Each term type should return true for its own check and false for others
     
-    let atom = Term::Atom("hello".to_string());
+    let atom = Term::atom("hello");
     assert!(atom.is_atom());
     assert!(!atom.is_variable());
     assert!(!atom.is_compound());
     assert!(!atom.is_number());
     
-    let var = Term::Variable("X".to_string());
+    let var = Term::var("X");
     assert!(var.is_variable());
     assert!(!var.is_atom());
     assert!(!var.is_compound());
@@ -158,7 +158,7 @@ fn test_type_checks() {
     assert!(!num.is_variable());
     
     // Even empty compound is still a compound
-    let compound = Term::Compound("foo".to_string(), vec![]);
+    let compound = Term::compound("foo", vec![]);
     assert!(compound.is_compound());
     assert!(!compound.is_atom());
     assert!(!compound.is_variable());
@@ -194,7 +194,7 @@ fn test_list_operations() {
     assert_eq!(format!("{}", list), "[1, 2, 3]");
     
     // Test empty list (special atom "[]")
-    let empty = Term::Atom("[]".to_string());
+    let empty = Term::atom("[]");
     assert!(empty.is_proper_list());
     assert_eq!(empty.to_list().unwrap().len(), 0);
 }
@@ -205,9 +205,9 @@ fn test_improper_list() {
     // This is a list that doesn't end with [], but with a variable
     // Common in Prolog for pattern matching like [H|T]
     
-    let improper = Term::Compound(".".to_string(), vec![
+    let improper = Term::compound(".", vec![
         Term::Number(1),
-        Term::Variable("X".to_string())
+        Term::var("X")
     ]);
     
     // Should not be recognized as a proper list
@@ -224,9 +224,9 @@ fn test_list_with_compound_elements() {
     // Lists can contain any terms: atoms, compounds, variables, even other lists
     
     let list = Term::from_list(vec![
-        Term::Compound("foo".to_string(), vec![Term::Number(1)]),
-        Term::Atom("bar".to_string()),
-        Term::Variable("X".to_string())
+        Term::compound("foo", vec![Term::Number(1)]),
+        Term::atom("bar"),
+        Term::var("X")
     ]);
     
     assert!(list.is_proper_list());
@@ -243,7 +243,7 @@ fn test_empty_list_conversion() {
     
     let empty_vec: Vec<Term> = vec![];
     let empty_list = Term::from_list(empty_vec);
-    assert_eq!(empty_list, Term::Atom("[]".to_string()));
+    assert_eq!(empty_list, Term::atom("[]"));
     assert!(empty_list.is_proper_list());
 }
 
@@ -268,19 +268,19 @@ fn test_variable_collection() {
     // Test that variables() correctly collects all unique variables
     // Variables can appear multiple times but should only be listed once
     
-    let term = Term::Compound("foo".to_string(), vec![
-        Term::Variable("X".to_string()),
-        Term::Compound("bar".to_string(), vec![
-            Term::Variable("Y".to_string()),
-            Term::Variable("X".to_string()), // Duplicate X
+    let term = Term::compound("foo", vec![
+        Term::var("X"),
+        Term::compound("bar", vec![
+            Term::var("Y"),
+            Term::var("X"), // Duplicate X
         ])
     ]);
     
     let vars = term.variables();
     // Should have exactly 2 unique variables
     assert_eq!(vars.len(), 2);
-    assert!(vars.contains(&&"X".to_string()));
-    assert!(vars.contains(&&"Y".to_string()));
+    assert!(vars.contains(&&PStr::from("X")));
+    assert!(vars.contains(&&PStr::from("Y")));
 }
 
 #[test]
@@ -288,11 +288,11 @@ fn test_no_variables() {
     // Test term with no variables (ground term)
     // Ground terms are fully instantiated with no unbound variables
     
-    let term = Term::Compound("foo".to_string(), vec![
-        Term::Atom("a".to_string()),
+    let term = Term::compound("foo", vec![
+        Term::atom("a"),
         Term::Number(42)
     ]);
-    
+
     let vars = term.variables();
     assert_eq!(vars.len(), 0);
 }
@@ -302,9 +302,9 @@ fn test_underscore_variable() {
     // Test underscore variables (anonymous variables in Prolog)
     // Each underscore is treated as a different variable
     
-    let term = Term::Compound("foo".to_string(), vec![
-        Term::Variable("_".to_string()),
-        Term::Variable("_123".to_string())
+    let term = Term::compound("foo", vec![
+        Term::var("_"),
+        Term::var("_123")
     ]);
     
     let vars = term.variables();
@@ -321,15 +321,15 @@ fn test_ground_terms() {
     // Ground terms have no variables and are fully instantiated
     
     // Term with only atoms and numbers is ground
-    let ground_term = Term::Compound("foo".to_string(), vec![
-        Term::Atom("a".to_string()),
+    let ground_term = Term::compound("foo", vec![
+        Term::atom("a"),
         Term::Number(42)
     ]);
     assert!(ground_term.is_ground());
-    
+
     // Term with at least one variable is not ground
-    let non_ground_term = Term::Compound("foo".to_string(), vec![
-        Term::Variable("X".to_string()),
+    let non_ground_term = Term::compound("foo", vec![
+        Term::var("X"),
         Term::Number(42)
     ]);
     assert!(!non_ground_term.is_ground());
@@ -341,20 +341,20 @@ fn test_ground_deeply_nested() {
     // All nested terms must be ground for the whole term to be ground
     
     // Nested term with no variables
-    let ground = Term::Compound("f".to_string(), vec![
-        Term::Compound("g".to_string(), vec![
-            Term::Compound("h".to_string(), vec![
-                Term::Atom("a".to_string())
+    let ground = Term::compound("f", vec![
+        Term::compound("g", vec![
+            Term::compound("h", vec![
+                Term::atom("a")
             ])
         ])
     ]);
     assert!(ground.is_ground());
-    
+
     // Same structure but with one variable deep inside
-    let non_ground = Term::Compound("f".to_string(), vec![
-        Term::Compound("g".to_string(), vec![
-            Term::Compound("h".to_string(), vec![
-                Term::Variable("X".to_string())
+    let non_ground = Term::compound("f", vec![
+        Term::compound("g", vec![
+            Term::compound("h", vec![
+                Term::var("X")
             ])
         ])
     ]);
@@ -370,15 +370,15 @@ fn test_accessor_methods() {
     // These return Some(value) for the correct type, None for others
     
     // Variable accessor
-    let var = Term::Variable("X".to_string());
-    assert_eq!(var.as_variable(), Some(&"X".to_string()));
+    let var = Term::var("X");
+    assert_eq!(var.as_variable(), Some(&PStr::from("X")));
     assert_eq!(var.as_atom(), None);
     assert_eq!(var.as_number(), None);
     assert_eq!(var.as_compound(), None);
-    
+
     // Atom accessor
-    let atom = Term::Atom("hello".to_string());
-    assert_eq!(atom.as_atom(), Some(&"hello".to_string()));
+    let atom = Term::atom("hello");
+    assert_eq!(atom.as_atom(), Some(&PStr::from("hello")));
     assert_eq!(atom.as_variable(), None);
     assert_eq!(atom.as_number(), None);
     assert_eq!(atom.as_compound(), None);
@@ -391,7 +391,7 @@ fn test_accessor_methods() {
     assert_eq!(num.as_compound(), None);
     
     // Compound accessor returns both functor and args
-    let compound = Term::Compound("foo".to_string(), vec![Term::Atom("bar".to_string())]);
+    let compound = Term::compound("foo", vec![Term::atom("bar")]);
     if let Some((functor, args)) = compound.as_compound() {
         assert_eq!(functor, "foo");
         assert_eq!(args.len(), 1);
@@ -412,14 +412,14 @@ fn test_term_size() {
     // Useful for term complexity analysis
     
     // Atomic terms have size 1
-    let atom = Term::Atom("hello".to_string());
+    let atom = Term::atom("hello");
     assert_eq!(atom.size(), 1);
     
     // Compound counts itself plus all nested terms
     // foo(bar, baz(42)) = foo + bar + baz + 42 = 4
-    let compound = Term::Compound("foo".to_string(), vec![
-        Term::Atom("bar".to_string()),
-        Term::Compound("baz".to_string(), vec![Term::Number(42)])
+    let compound = Term::compound("foo", vec![
+        Term::atom("bar"),
+        Term::compound("baz", vec![Term::Number(42)])
     ]);
     assert_eq!(compound.size(), 4);
 }
@@ -427,7 +427,7 @@ fn test_term_size() {
 #[test]
 fn test_size_empty_compound() {
     // Edge case: compound with no arguments still has size 1
-    let compound = Term::Compound("foo".to_string(), vec![]);
+    let compound = Term::compound("foo", vec![]);
     assert_eq!(compound.size(), 1);
 }
 
@@ -449,16 +449,16 @@ fn test_clause_creation() {
     // Test creating facts (clauses with no body) and rules (clauses with body)
     
     // Fact: statement that is always true
-    let fact = Clause::fact(Term::Atom("parent(tom, bob)".to_string()));
+    let fact = Clause::fact(Term::atom("parent(tom, bob)"));
     assert!(fact.is_fact());
     assert!(!fact.is_rule());
     
     // Rule: head is true if body conditions are met
     let rule = Clause::rule(
-        Term::Atom("grandparent(X, Z)".to_string()),
+        Term::atom("grandparent(X, Z)"),
         vec![
-            Term::Atom("parent(X, Y)".to_string()),
-            Term::Atom("parent(Y, Z)".to_string()),
+            Term::atom("parent(X, Y)"),
+            Term::atom("parent(Y, Z)"),
         ]
     );
     assert!(rule.is_rule());
@@ -471,12 +471,12 @@ fn test_clause_display() {
     // Facts show as "head"
     // Rules show as "head :- body1, body2, ..."
     
-    let fact = Clause::fact(Term::Atom("likes(mary, wine)".to_string()));
+    let fact = Clause::fact(Term::atom("likes(mary, wine)"));
     assert_eq!(format!("{}", fact), "likes(mary, wine)");
     
     let rule = Clause::rule(
-        Term::Atom("happy(X)".to_string()),
-        vec![Term::Atom("likes(X, wine)".to_string())]
+        Term::atom("happy(X)"),
+        vec![Term::atom("likes(X, wine)")]
     );
     assert_eq!(format!("{}", rule), "happy(X) :- likes(X, wine)");
 }
@@ -487,18 +487,18 @@ fn test_clause_with_multiple_goals() {
     // Goals are separated by commas in the display
     
     let rule = Clause::rule(
-        Term::Compound("ancestor".to_string(), vec![
-            Term::Variable("X".to_string()),
-            Term::Variable("Z".to_string())
+        Term::compound("ancestor", vec![
+            Term::var("X"),
+            Term::var("Z")
         ]),
         vec![
-            Term::Compound("parent".to_string(), vec![
-                Term::Variable("X".to_string()),
-                Term::Variable("Y".to_string())
+            Term::compound("parent", vec![
+                Term::var("X"),
+                Term::var("Y")
             ]),
-            Term::Compound("parent".to_string(), vec![
-                Term::Variable("Y".to_string()),
-                Term::Variable("Z".to_string())
+            Term::compound("parent", vec![
+                Term::var("Y"),
+                Term::var("Z")
             ])
         ]
     );
@@ -516,11 +516,11 @@ fn test_clause_functor_arity() {
     // Test extracting functor and arity from clause head
     // This identifies what predicate the clause defines
     
-    let clause = Clause::fact(Term::Compound("parent".to_string(), vec![
-        Term::Atom("tom".to_string()),
-        Term::Atom("bob".to_string())
+    let clause = Clause::fact(Term::compound("parent", vec![
+        Term::atom("tom"),
+        Term::atom("bob")
     ]));
-    
+
     assert_eq!(clause.head_functor_arity(), Some(("parent", 2)));
     assert_eq!(clause.arity(), 2);
     assert_eq!(clause.functor(), Some("parent"));
@@ -531,7 +531,7 @@ fn test_clause_with_atom_head() {
     // Test clause where head is just an atom (0-arity predicate)
     // Common for predicates like 'true' or 'fail'
     
-    let clause = Clause::fact(Term::Atom("true".to_string()));
+    let clause = Clause::fact(Term::atom("true"));
     assert_eq!(clause.head_functor_arity(), Some(("true", 0)));
     assert_eq!(clause.arity(), 0);
     assert_eq!(clause.functor(), Some("true"));
@@ -543,14 +543,14 @@ fn test_clause_variables() {
     // Each variable should appear only once in the result
     
     let clause = Clause::rule(
-        Term::Compound("foo".to_string(), vec![
-            Term::Variable("X".to_string()),
-            Term::Variable("Y".to_string())
+        Term::compound("foo", vec![
+            Term::var("X"),
+            Term::var("Y")
         ]),
         vec![
-            Term::Compound("bar".to_string(), vec![
-                Term::Variable("X".to_string()), // X appears again
-                Term::Variable("Z".to_string())  // New variable Z
+            Term::compound("bar", vec![
+                Term::var("X"), // X appears again
+                Term::var("Z")  // New variable Z
             ])
         ]
     );
@@ -558,20 +558,20 @@ fn test_clause_variables() {
     let vars = clause.variables();
     // Should have X, Y, Z (each once)
     assert_eq!(vars.len(), 3);
-    assert!(vars.contains(&&"X".to_string()));
-    assert!(vars.contains(&&"Y".to_string()));
-    assert!(vars.contains(&&"Z".to_string()));
+    assert!(vars.contains(&&PStr::from("X")));
+    assert!(vars.contains(&&PStr::from("Y")));
+    assert!(vars.contains(&&PStr::from("Z")));
 }
 
 #[test]
 fn test_clause_no_variables() {
     // Test clause with no variables (ground clause)
     
-    let clause = Clause::fact(Term::Compound("parent".to_string(), vec![
-        Term::Atom("tom".to_string()),
-        Term::Atom("bob".to_string())
+    let clause = Clause::fact(Term::compound("parent", vec![
+        Term::atom("tom"),
+        Term::atom("bob")
     ]));
-    
+
     let vars = clause.variables();
     assert_eq!(vars.len(), 0);
 }
@@ -582,19 +582,19 @@ fn test_clause_is_ground() {
     // A clause is ground if it contains no variables anywhere
     
     // Ground clause: all terms are atoms or numbers
-    let ground_clause = Clause::fact(Term::Compound("parent".to_string(), vec![
-        Term::Atom("tom".to_string()),
-        Term::Atom("bob".to_string())
+    let ground_clause = Clause::fact(Term::compound("parent", vec![
+        Term::atom("tom"),
+        Term::atom("bob")
     ]));
     assert!(ground_clause.is_ground());
-    
+
     // Non-ground clause: contains at least one variable
     let non_ground_clause = Clause::rule(
-        Term::Compound("parent".to_string(), vec![
-            Term::Variable("X".to_string()),
-            Term::Atom("bob".to_string())
+        Term::compound("parent", vec![
+            Term::var("X"),
+            Term::atom("bob")
         ]),
-        vec![Term::Atom("true".to_string())]
+        vec![Term::atom("true")]
     );
     assert!(!non_ground_clause.is_ground());
 }
@@ -607,7 +607,7 @@ fn test_special_characters_in_atoms() {
     // Test atoms with special characters
     // Prolog allows various characters in atoms when quoted
     
-    let atom = Term::Atom("foo_bar-123".to_string());
+    let atom = Term::atom("foo_bar-123");
     assert_eq!(format!("{}", atom), "foo_bar-123");
     assert_eq!(atom.functor_arity(), Some(("foo_bar-123", 0)));
 }
@@ -617,7 +617,7 @@ fn test_unicode_in_atoms() {
     // Test Unicode support in atom names
     // Modern Prolog implementations support Unicode
     
-    let atom = Term::Atom("こんにちは".to_string());
+    let atom = Term::atom("こんにちは");
     assert_eq!(format!("{}", atom), "こんにちは");
     assert!(atom.is_atom());
 }
@@ -627,10 +627,10 @@ fn test_very_long_names() {
     // Test handling of very long names (1000 characters)
     // Ensures no stack overflow or performance issues
     
-    let long_name = "a".repeat(1000);
+    let long_name: PStr = "a".repeat(1000).into();
     let atom = Term::Atom(long_name.clone());
     assert_eq!(atom.as_atom(), Some(&long_name));
-    
+
     let var = Term::Variable(long_name.clone());
     assert_eq!(var.as_variable(), Some(&long_name));
 }
@@ -673,7 +673,7 @@ fn test_compound_with_many_arguments() {
     // Ensures no issues with large argument lists
     
     let args: Vec<Term> = (0..100).map(Term::Number).collect();
-    let compound = Term::Compound("big".to_string(), args);
+    let compound = Term::compound("big", args);
     
     assert_eq!(compound.functor_arity(), Some(("big", 100)));
     // Size is 1 (compound) + 100 (numbers) = 101
@@ -686,7 +686,7 @@ fn test_empty_body_clause() {
     // This is a quirk of the representation
     
     let clause = Clause::rule(
-        Term::Atom("foo".to_string()),
+        Term::atom("foo"),
         vec![]
     );
     
@@ -700,7 +700,7 @@ fn test_clause_with_variable_head() {
     // Invalid in real Prolog but our AST allows it
     // Tests robustness of the implementation
     
-    let clause = Clause::fact(Term::Variable("X".to_string()));
+    let clause = Clause::fact(Term::var("X"));
     // Variable heads don't have functors
     assert_eq!(clause.functor(), None);
     assert_eq!(clause.arity(), 0);
@@ -724,11 +724,11 @@ fn test_display_list_with_non_list_tail() {
     // Test improper list with non-variable tail: [1, 2 | foo]
     // The tail is an atom instead of [] or a variable
     
-    let improper = Term::Compound(".".to_string(), vec![
+    let improper = Term::compound(".", vec![
         Term::Number(1),
-        Term::Compound(".".to_string(), vec![
+        Term::compound(".", vec![
             Term::Number(2),
-            Term::Atom("foo".to_string()) // Non-list tail
+            Term::atom("foo") // Non-list tail
         ])
     ]);
     
@@ -743,19 +743,19 @@ fn test_variables_ordering_preserved() {
     // Test that variable collection preserves first-occurrence order
     // Important for consistent variable ordering in operations
     
-    let term = Term::Compound("foo".to_string(), vec![
-        Term::Variable("Z".to_string()),
-        Term::Variable("A".to_string()),
-        Term::Variable("Z".to_string()), // Duplicate - should not be collected again
-        Term::Variable("M".to_string()),
+    let term = Term::compound("foo", vec![
+        Term::var("Z"),
+        Term::var("A"),
+        Term::var("Z"), // Duplicate - should not be collected again
+        Term::var("M"),
     ]);
     
     let vars = term.variables();
     assert_eq!(vars.len(), 3);
     // Order should be Z, A, M (order of first occurrence)
-    assert_eq!(vars[0], &"Z".to_string());
-    assert_eq!(vars[1], &"A".to_string());
-    assert_eq!(vars[2], &"M".to_string());
+    assert_eq!(vars[0], &PStr::from("Z"));
+    assert_eq!(vars[1], &PStr::from("A"));
+    assert_eq!(vars[2], &PStr::from("M"));
 }
 
 #[test]
@@ -763,19 +763,19 @@ fn test_compound_equality() {
     // Test PartialEq implementation for compound terms
     // Terms should be equal if they have same structure and values
     
-    let term1 = Term::Compound("foo".to_string(), vec![
+    let term1 = Term::compound("foo", vec![
         Term::Number(1),
-        Term::Atom("bar".to_string())
+        Term::atom("bar")
     ]);
-    
-    let term2 = Term::Compound("foo".to_string(), vec![
+
+    let term2 = Term::compound("foo", vec![
         Term::Number(1),
-        Term::Atom("bar".to_string())
+        Term::atom("bar")
     ]);
-    
-    let term3 = Term::Compound("foo".to_string(), vec![
+
+    let term3 = Term::compound("foo", vec![
         Term::Number(2), // Different number
-        Term::Atom("bar".to_string())
+        Term::atom("bar")
     ]);
     
     assert_eq!(term1, term2);
@@ -787,8 +787,8 @@ fn test_clone_terms() {
     // Test that Clone trait creates deep copies
     // Important for term manipulation without affecting originals
     
-    let original = Term::Compound("foo".to_string(), vec![
-        Term::Variable("X".to_string()),
+    let original = Term::compound("foo", vec![
+        Term::var("X"),
         Term::Number(42)
     ]);
     
@@ -806,7 +806,7 @@ fn test_debug_format() {
     // Test Debug trait implementation
     // Debug format should show the internal structure
     
-    let term = Term::Atom("test".to_string());
+    let term = Term::atom("test");
     let debug_str = format!("{:?}", term);
     // Debug format should indicate it's an Atom variant
     assert!(debug_str.contains("Atom"));

@@ -25,13 +25,13 @@ fn test_parse_term_basic() {
     // Atoms are constants in Prolog - they start with lowercase letters
     // The parse_term function should recognize "foo" as an atom
     let term = parse_term("foo").unwrap();
-    assert_eq!(term, Term::Atom("foo".to_string()));
+    assert_eq!(term, Term::atom("foo"));
     
     // Test parsing variable
     // Variables in Prolog start with uppercase letters or underscore
     // "X" is a standard variable name
     let term = parse_term("X").unwrap();
-    assert_eq!(term, Term::Variable("X".to_string()));
+    assert_eq!(term, Term::var("X"));
     
     // Test parsing number
     // Prolog supports integer literals
@@ -72,9 +72,9 @@ fn test_parse_term_compound() {
             assert_eq!(functor, "foo");
             assert_eq!(args.len(), 2);
             // Verify the first argument is the atom 'bar'
-            assert_eq!(args[0], Term::Atom("bar".to_string()));
+            assert_eq!(args[0], Term::atom("bar"));
             // Verify the second argument is the variable 'X'
-            assert_eq!(args[1], Term::Variable("X".to_string()));
+            assert_eq!(args[1], Term::var("X"));
         }
         _ => panic!("Expected compound term"),
     }
@@ -88,7 +88,7 @@ fn test_parse_term_lists() {
     // Test parsing empty list
     // [] is a special atom representing the empty list
     let term = parse_term("[]").unwrap();
-    assert_eq!(term, Term::Atom("[]".to_string()));
+    assert_eq!(term, Term::atom("[]"));
     
     // Test parsing simple list
     // [1, 2, 3] is syntactic sugar for .(1, .(2, .(3, [])))
@@ -112,8 +112,8 @@ fn test_parse_term_lists() {
         Term::Compound(functor, args) => {
             // The dot functor represents the list constructor
             assert_eq!(functor, ".");
-            assert_eq!(args[0], Term::Variable("H".to_string()));
-            assert_eq!(args[1], Term::Variable("T".to_string()));
+            assert_eq!(args[0], Term::var("H"));
+            assert_eq!(args[1], Term::var("T"));
         }
         _ => panic!("Expected compound term for list"),
     }
@@ -142,7 +142,7 @@ fn test_parse_term_operators() {
     match term {
         Term::Compound(op, args) => {
             assert_eq!(op, ">");
-            assert_eq!(args[0], Term::Variable("X".to_string()));
+            assert_eq!(args[0], Term::var("X"));
             assert_eq!(args[1], Term::Number(5));
         }
         _ => panic!("Expected compound term"),
@@ -154,8 +154,8 @@ fn test_parse_term_operators() {
     match term {
         Term::Compound(op, args) => {
             assert_eq!(op, "=");
-            assert_eq!(args[0], Term::Variable("X".to_string()));
-            assert_eq!(args[1], Term::Atom("hello".to_string()));
+            assert_eq!(args[0], Term::var("X"));
+            assert_eq!(args[1], Term::atom("hello"));
         }
         _ => panic!("Expected compound term"),
     }
@@ -174,7 +174,7 @@ fn test_quick_query_basic() {
     // Should find exactly one solution: X = bob
     assert_eq!(solutions.len(), 1);
     // Verify the variable binding in the solution
-    assert_eq!(solutions[0].get("X"), Some(&Term::Atom("bob".to_string())));
+    assert_eq!(solutions[0].get("X"), Some(&Term::atom("bob")));
     
     // Test query with no solutions
     // Query: "Who is mary's child?" (mary is not in the database)
@@ -212,7 +212,7 @@ fn test_quick_query_with_rules() {
     // so we need to follow the chain of substitutions
     let x_binding = solutions[0].get("X").unwrap();
     let resolved = Unifier::apply_substitution(x_binding, &solutions[0]);
-    assert_eq!(resolved, Term::Atom("ann".to_string()));
+    assert_eq!(resolved, Term::atom("ann"));
     
     // Test finding all grandparent relationships
     // Query: "Find all grandparent-grandchild pairs"
@@ -352,26 +352,26 @@ fn test_parse_term_special_cases() {
     // Test cut operator
     // ! is the cut operator that prevents backtracking
     let term = parse_term("!").unwrap();
-    assert_eq!(term, Term::Atom("!".to_string()));
+    assert_eq!(term, Term::atom("!"));
     
     // Test underscore variable
     // _ is the anonymous variable (don't care about its value)
     // It gets renamed to _G1 during parsing (ISO Prolog standard behavior)
     let term = parse_term("_").unwrap();
-    assert_eq!(term, Term::Variable("_G1".to_string()));
+    assert_eq!(term, Term::var("_G1"));
     
     // Test underscore-prefixed variable
     // _temp is a named variable that follows underscore convention
     // (often used for variables we don't care much about)
     let term = parse_term("_temp").unwrap();
-    assert_eq!(term, Term::Variable("_temp".to_string()));
+    assert_eq!(term, Term::var("_temp"));
     
     // Test quoted atoms (if supported by lexer)
     // Quoted atoms allow spaces and special characters
     let result = parse_term("'quoted atom'");
     if result.is_ok() {
         let term = result.unwrap();
-        assert_eq!(term, Term::Atom("quoted atom".to_string()));
+        assert_eq!(term, Term::atom("quoted atom"));
     }
 }
 
@@ -678,7 +678,7 @@ fn test_parse_term_stress_test() {
     // Test parsing with very long identifiers
     let long_atom = "a".repeat(1000);  // 1000-character atom name
     let term = parse_term(&long_atom).unwrap();
-    assert_eq!(term, Term::Atom(long_atom));
+    assert_eq!(term, Term::Atom(long_atom.into()));
     
     // Test parsing with many arguments
     // Create pred(0, 1, 2, ..., 99) with 100 arguments

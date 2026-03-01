@@ -44,17 +44,34 @@ impl BuiltinPredicates {
             ("var", 1) | ("nonvar", 1) | ("atom", 1) | ("number", 1) | ("compound", 1) => true,
             
             // List operations
-            // Standard Prolog list manipulation predicates
             ("append", 3) | ("member", 2) | ("length", 2) => true,
-            
+            ("sort", 2) | ("msort", 2) | ("nth0", 3) | ("nth1", 3) | ("last", 2) | ("reverse", 2) => true,
+            ("between", 3) => true,
+
+            // Structural equality (no unification, just compare)
+            ("==", 2) | ("\\==", 2) => true,
+
+            // Atom/string manipulation
+            ("downcase_atom", 2) | ("upcase_atom", 2) => true,
+            ("atom_string", 2) | ("atom_length", 2) | ("atom_concat", 3) => true,
+            ("atom_chars", 2) | ("atom_number", 2) => true,
+            ("sub_atom", 5) | ("sub_string", 5) => true,
+            ("number_chars", 2) | ("number_codes", 2) => true,
+            ("char_code", 2) => true,
+
+            // Format
+            ("format", 3) => true,
+
+            // Functor inspection
+            ("functor", 3) | ("arg", 3) | ("=..", 2) => true,
+            ("copy_term", 2) => true,
+
             // Control predicates
-            // These control the flow of execution and backtracking
             ("true", 0) | ("fail", 0) | ("!", 0) => true,
-            
+
             // I/O predicates (basic)
-            // Simple output operations
-            ("write", 1) | ("nl", 0) => true,
-            
+            ("write", 1) | ("writeln", 1) | ("nl", 0) => true,
+
             _ => false,
         }
     }
@@ -103,12 +120,47 @@ impl BuiltinPredicates {
                     ("append", 3) => Self::handle_append(&args[0], &args[1], &args[2], subst, solutions)?,
                     ("member", 2) => Self::handle_member(&args[0], &args[1], subst, solutions)?,
                     ("length", 2) => Self::handle_length(&args[0], &args[1], subst, solutions)?,
-                    
+                    ("sort", 2) => Self::handle_sort(&args[0], &args[1], subst, solutions)?,
+                    ("msort", 2) => Self::handle_msort(&args[0], &args[1], subst, solutions)?,
+                    ("nth0", 3) => Self::handle_nth0(&args[0], &args[1], &args[2], subst, solutions)?,
+                    ("nth1", 3) => Self::handle_nth1(&args[0], &args[1], &args[2], subst, solutions)?,
+                    ("last", 2) => Self::handle_last(&args[0], &args[1], subst, solutions)?,
+                    ("reverse", 2) => Self::handle_reverse(&args[0], &args[1], subst, solutions)?,
+                    ("between", 3) => Self::handle_between(&args[0], &args[1], &args[2], subst, solutions)?,
+
+                    // Structural equality
+                    ("==", 2) => Self::handle_struct_eq(&args[0], &args[1], subst, solutions),
+                    ("\\==", 2) => Self::handle_struct_neq(&args[0], &args[1], subst, solutions),
+
+                    // Atom/string manipulation
+                    ("downcase_atom", 2) => Self::handle_downcase_atom(&args[0], &args[1], subst, solutions)?,
+                    ("upcase_atom", 2) => Self::handle_upcase_atom(&args[0], &args[1], subst, solutions)?,
+                    ("atom_string", 2) => Self::handle_atom_string(&args[0], &args[1], subst, solutions),
+                    ("atom_length", 2) => Self::handle_atom_length(&args[0], &args[1], subst, solutions)?,
+                    ("atom_concat", 3) => Self::handle_atom_concat(&args[0], &args[1], &args[2], subst, solutions)?,
+                    ("atom_chars", 2) => Self::handle_atom_chars(&args[0], &args[1], subst, solutions)?,
+                    ("atom_number", 2) => Self::handle_atom_number(&args[0], &args[1], subst, solutions)?,
+                    ("sub_atom", 5) => Self::handle_sub_atom(&args[0], &args[1], &args[2], &args[3], &args[4], subst, solutions)?,
+                    ("sub_string", 5) => Self::handle_sub_atom(&args[0], &args[1], &args[2], &args[3], &args[4], subst, solutions)?,
+                    ("number_chars", 2) => Self::handle_number_chars(&args[0], &args[1], subst, solutions)?,
+                    ("number_codes", 2) => Self::handle_number_codes(&args[0], &args[1], subst, solutions)?,
+                    ("char_code", 2) => Self::handle_char_code(&args[0], &args[1], subst, solutions)?,
+
+                    // Format
+                    ("format", 3) => Self::handle_format(&args[0], &args[1], &args[2], subst, solutions)?,
+
+                    // Functor inspection
+                    ("functor", 3) => Self::handle_functor(&args[0], &args[1], &args[2], subst, solutions)?,
+                    ("arg", 3) => Self::handle_arg(&args[0], &args[1], &args[2], subst, solutions)?,
+                    ("=..", 2) => Self::handle_univ(&args[0], &args[1], subst, solutions)?,
+                    ("copy_term", 2) => Self::handle_copy_term(&args[0], &args[1], subst, solutions),
+
                     // I/O predicates
                     ("write", 1) => Self::handle_write(&args[0], subst, solutions),
+                    ("writeln", 1) => Self::handle_writeln(&args[0], subst, solutions),
                     
                     _ => return Err(RuntimeError::PredicateNotFound {
-                        functor: functor.clone(),
+                        functor: functor.to_string(),
                         arity: args.len(),
                         suggestion: Self::suggest_predicate(functor, args.len()),
                     }),
@@ -128,7 +180,7 @@ impl BuiltinPredicates {
                         solutions.push(subst.clone());
                     }
                     _ => return Err(RuntimeError::PredicateNotFound {
-                        functor: functor.clone(),
+                        functor: functor.to_string(),
                         arity: 0,
                         suggestion: Self::suggest_predicate(functor, 0),
                     }),
@@ -216,7 +268,7 @@ impl BuiltinPredicates {
             Term::Variable(var) => {
                 // Variables must be instantiated before arithmetic evaluation
                 Err(RuntimeError::UninstantiatedVariable {
-                    variable: var.clone(),
+                    variable: var.to_string(),
                     context: "arithmetic evaluation".to_string(),
                 })
             },
@@ -229,7 +281,7 @@ impl BuiltinPredicates {
                         let right = Self::evaluate_arithmetic(&args[1], subst)?;
                         left.checked_add(right).ok_or_else(|| RuntimeError::ArithmeticError {
                             operation: "+".to_string(),
-                            operands: args.clone(),
+                            operands: args.to_vec(),
                             reason: "Integer overflow".to_string(),
                         })
                     }
@@ -238,7 +290,7 @@ impl BuiltinPredicates {
                         let right = Self::evaluate_arithmetic(&args[1], subst)?;
                         left.checked_sub(right).ok_or_else(|| RuntimeError::ArithmeticError {
                             operation: "-".to_string(),
-                            operands: args.clone(),
+                            operands: args.to_vec(),
                             reason: "Integer overflow".to_string(),
                         })
                     }
@@ -247,7 +299,7 @@ impl BuiltinPredicates {
                         let operand = Self::evaluate_arithmetic(&args[0], subst)?;
                         operand.checked_neg().ok_or_else(|| RuntimeError::ArithmeticError {
                             operation: "unary -".to_string(),
-                            operands: args.clone(),
+                            operands: args.to_vec(),
                             reason: "Integer overflow".to_string(),
                         })
                     }
@@ -256,7 +308,7 @@ impl BuiltinPredicates {
                         let right = Self::evaluate_arithmetic(&args[1], subst)?;
                         left.checked_mul(right).ok_or_else(|| RuntimeError::ArithmeticError {
                             operation: "*".to_string(),
-                            operands: args.clone(),
+                            operands: args.to_vec(),
                             reason: "Integer overflow".to_string(),
                         })
                     }
@@ -291,7 +343,7 @@ impl BuiltinPredicates {
                         if operand == i64::MIN {
                             Err(RuntimeError::ArithmeticError {
                                 operation: "abs".to_string(),
-                                operands: args.clone(),
+                                operands: args.to_vec(),
                                 reason: "Integer overflow: abs(i64::MIN) exceeds i64::MAX".to_string(),
                             })
                         } else {
@@ -509,23 +561,23 @@ impl BuiltinPredicates {
     pub(crate) fn handle_append(list1: &Term, list2: &Term, result: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
         // Base case: append([], L, L).
         let mut subst1 = subst.clone();
-        let empty_list = Term::Atom("[]".to_string());
-        if Unifier::unify(list1, &empty_list, &mut subst1) && 
+        let empty_list = Term::atom("[]");
+        if Unifier::unify(list1, &empty_list, &mut subst1) &&
            Unifier::unify(list2, result, &mut subst1) {
             solutions.push(subst1);
         }
-        
+
         // Recursive case: append([H|T], L, [H|R]) :- append(T, L, R).
         // Generate unique variable names to avoid conflicts
         // We use the current solution count and substitution size for uniqueness
         let var_suffix = format!("_{}", solutions.len() + subst.len());
-        let h_var = Term::Variable(format!("H{}", var_suffix));
-        let t_var = Term::Variable(format!("T{}", var_suffix));
-        let r_var = Term::Variable(format!("R{}", var_suffix));
-        
+        let h_var = Term::var(format!("H{}", var_suffix));
+        let t_var = Term::var(format!("T{}", var_suffix));
+        let r_var = Term::var(format!("R{}", var_suffix));
+
         // Create patterns for unification
-        let list1_pattern = Term::Compound(".".to_string(), vec![h_var.clone(), t_var.clone()]);
-        let result_pattern = Term::Compound(".".to_string(), vec![h_var.clone(), r_var.clone()]);
+        let list1_pattern = Term::compound(".", vec![h_var.clone(), t_var.clone()]);
+        let result_pattern = Term::compound(".", vec![h_var.clone(), r_var.clone()]);
         
         let mut subst2 = subst.clone();
         if Unifier::unify(list1, &list1_pattern, &mut subst2) && 
@@ -686,6 +738,634 @@ impl BuiltinPredicates {
         solutions.push(subst.clone());
     }
     
+    // ===== New builtins for grammar checker support =====
+
+    /// Convert a Prolog list term to a Vec<Term>
+    fn list_to_vec(list: &Term) -> RuntimeResult<Vec<Term>> {
+        let mut result = Vec::new();
+        let mut current = list.clone();
+        loop {
+            match current {
+                Term::Atom(ref name) if name == "[]" => break,
+                Term::Compound(ref f, ref args) if f == "." && args.len() == 2 => {
+                    result.push(args[0].clone());
+                    current = args[1].clone();
+                }
+                _ => return Err(RuntimeError::InvalidListStructure {
+                    term: current,
+                    expected: "proper list".to_string(),
+                }),
+            }
+        }
+        Ok(result)
+    }
+
+    /// Convert a Vec<Term> to a Prolog list term
+    fn vec_to_list(terms: Vec<Term>) -> Term {
+        let mut list = Term::atom("[]");
+        for term in terms.into_iter().rev() {
+            list = Term::compound(".", vec![term, list]);
+        }
+        list
+    }
+
+    /// Resolve a term to its string representation (for atom operations)
+    fn term_to_atom_str(term: &Term, subst: &Substitution) -> Option<String> {
+        let resolved = Unifier::apply_substitution(term, subst);
+        match resolved {
+            Term::Atom(s) => Some(s.to_string()),
+            Term::Number(n) => Some(n.to_string()),
+            _ => None,
+        }
+    }
+
+    // --- Structural equality ---
+
+    pub(crate) fn handle_struct_eq(left: &Term, right: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) {
+        let resolved_left = Unifier::apply_substitution(left, subst);
+        let resolved_right = Unifier::apply_substitution(right, subst);
+        if resolved_left == resolved_right {
+            solutions.push(subst.clone());
+        }
+    }
+
+    pub(crate) fn handle_struct_neq(left: &Term, right: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) {
+        let resolved_left = Unifier::apply_substitution(left, subst);
+        let resolved_right = Unifier::apply_substitution(right, subst);
+        if resolved_left != resolved_right {
+            solutions.push(subst.clone());
+        }
+    }
+
+    // --- between/3 ---
+
+    pub(crate) fn handle_between(low: &Term, high: &Term, x: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let lo = Self::evaluate_arithmetic(low, subst)?;
+        let hi = Self::evaluate_arithmetic(high, subst)?;
+        for i in lo..=hi {
+            let num = Term::Number(i);
+            let mut new_subst = subst.clone();
+            if Unifier::unify(x, &num, &mut new_subst) {
+                solutions.push(new_subst);
+            }
+        }
+        Ok(())
+    }
+
+    // --- sort/2, msort/2 ---
+
+    pub(crate) fn handle_sort(list: &Term, sorted: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved = Unifier::apply_substitution(list, subst);
+        let mut elems = Self::list_to_vec(&resolved)?;
+        elems.sort_by(|a, b| format!("{}", a).cmp(&format!("{}", b)));
+        elems.dedup();
+        let sorted_list = Self::vec_to_list(elems);
+        let mut new_subst = subst.clone();
+        if Unifier::unify(sorted, &sorted_list, &mut new_subst) {
+            solutions.push(new_subst);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_msort(list: &Term, sorted: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved = Unifier::apply_substitution(list, subst);
+        let mut elems = Self::list_to_vec(&resolved)?;
+        elems.sort_by(|a, b| format!("{}", a).cmp(&format!("{}", b)));
+        // msort does NOT dedup
+        let sorted_list = Self::vec_to_list(elems);
+        let mut new_subst = subst.clone();
+        if Unifier::unify(sorted, &sorted_list, &mut new_subst) {
+            solutions.push(new_subst);
+        }
+        Ok(())
+    }
+
+    // --- nth0/3, nth1/3 ---
+
+    pub(crate) fn handle_nth0(n: &Term, list: &Term, elem: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved_list = Unifier::apply_substitution(list, subst);
+        let elems = Self::list_to_vec(&resolved_list)?;
+        let resolved_n = Unifier::apply_substitution(n, subst);
+
+        match resolved_n {
+            Term::Number(idx) => {
+                if idx >= 0 && (idx as usize) < elems.len() {
+                    let mut new_subst = subst.clone();
+                    if Unifier::unify(elem, &elems[idx as usize], &mut new_subst) {
+                        solutions.push(new_subst);
+                    }
+                }
+            }
+            Term::Variable(_) => {
+                for (i, e) in elems.iter().enumerate() {
+                    let mut new_subst = subst.clone();
+                    let idx_term = Term::Number(i as i64);
+                    if Unifier::unify(n, &idx_term, &mut new_subst) &&
+                       Unifier::unify(elem, e, &mut new_subst) {
+                        solutions.push(new_subst);
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_nth1(n: &Term, list: &Term, elem: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved_list = Unifier::apply_substitution(list, subst);
+        let elems = Self::list_to_vec(&resolved_list)?;
+        let resolved_n = Unifier::apply_substitution(n, subst);
+
+        match resolved_n {
+            Term::Number(idx) => {
+                let idx0 = idx - 1;
+                if idx0 >= 0 && (idx0 as usize) < elems.len() {
+                    let mut new_subst = subst.clone();
+                    if Unifier::unify(elem, &elems[idx0 as usize], &mut new_subst) {
+                        solutions.push(new_subst);
+                    }
+                }
+            }
+            Term::Variable(_) => {
+                for (i, e) in elems.iter().enumerate() {
+                    let mut new_subst = subst.clone();
+                    let idx_term = Term::Number((i + 1) as i64);
+                    if Unifier::unify(n, &idx_term, &mut new_subst) &&
+                       Unifier::unify(elem, e, &mut new_subst) {
+                        solutions.push(new_subst);
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    // --- last/2, reverse/2 ---
+
+    pub(crate) fn handle_last(list: &Term, elem: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved = Unifier::apply_substitution(list, subst);
+        let elems = Self::list_to_vec(&resolved)?;
+        if let Some(last) = elems.last() {
+            let mut new_subst = subst.clone();
+            if Unifier::unify(elem, last, &mut new_subst) {
+                solutions.push(new_subst);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_reverse(list: &Term, reversed: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved = Unifier::apply_substitution(list, subst);
+        let mut elems = Self::list_to_vec(&resolved)?;
+        elems.reverse();
+        let rev_list = Self::vec_to_list(elems);
+        let mut new_subst = subst.clone();
+        if Unifier::unify(reversed, &rev_list, &mut new_subst) {
+            solutions.push(new_subst);
+        }
+        Ok(())
+    }
+
+    // --- Atom/string manipulation ---
+
+    pub(crate) fn handle_downcase_atom(input: &Term, output: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        if let Some(s) = Self::term_to_atom_str(input, subst) {
+            let lower = Term::atom(s.to_lowercase());
+            let mut new_subst = subst.clone();
+            if Unifier::unify(output, &lower, &mut new_subst) {
+                solutions.push(new_subst);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_upcase_atom(input: &Term, output: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        if let Some(s) = Self::term_to_atom_str(input, subst) {
+            let upper = Term::atom(s.to_uppercase());
+            let mut new_subst = subst.clone();
+            if Unifier::unify(output, &upper, &mut new_subst) {
+                solutions.push(new_subst);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_atom_string(atom: &Term, string: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) {
+        // In our engine, atoms and strings are the same type.
+        // atom_string/2 can also convert numbers to atom form.
+        let resolved = Unifier::apply_substitution(atom, subst);
+        match &resolved {
+            Term::Atom(_) => {
+                let mut new_subst = subst.clone();
+                if Unifier::unify(atom, string, &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            Term::Number(n) => {
+                let s = Term::atom(n.to_string());
+                let mut new_subst = subst.clone();
+                if Unifier::unify(string, &s, &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            _ => {
+                // Try the other direction: string -> atom
+                let resolved_str = Unifier::apply_substitution(string, subst);
+                if let Term::Atom(_) = resolved_str {
+                    let mut new_subst = subst.clone();
+                    if Unifier::unify(atom, string, &mut new_subst) {
+                        solutions.push(new_subst);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn handle_atom_length(atom: &Term, length: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        if let Some(s) = Self::term_to_atom_str(atom, subst) {
+            let len = Term::Number(s.chars().count() as i64);
+            let mut new_subst = subst.clone();
+            if Unifier::unify(length, &len, &mut new_subst) {
+                solutions.push(new_subst);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_atom_concat(a: &Term, b: &Term, c: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let ra = Unifier::apply_substitution(a, subst);
+        let rb = Unifier::apply_substitution(b, subst);
+        let rc = Unifier::apply_substitution(c, subst);
+
+        match (&ra, &rb) {
+            (Term::Atom(sa), Term::Atom(sb)) => {
+                // Both inputs known: concatenate and unify with C
+                let result = Term::atom(format!("{}{}", sa, sb));
+                let mut new_subst = subst.clone();
+                if Unifier::unify(c, &result, &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            _ => {
+                // If C is known, try to split it
+                if let Term::Atom(sc) = &rc {
+                    for i in 0..=sc.chars().count() {
+                        let (left, right): (String, String) = {
+                            let chars: Vec<char> = sc.chars().collect();
+                            (chars[..i].iter().collect(), chars[i..].iter().collect())
+                        };
+                        let mut new_subst = subst.clone();
+                        if Unifier::unify(a, &Term::atom(left), &mut new_subst) &&
+                           Unifier::unify(b, &Term::atom(right), &mut new_subst) {
+                            solutions.push(new_subst);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_atom_chars(atom: &Term, chars_term: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved = Unifier::apply_substitution(atom, subst);
+        match &resolved {
+            Term::Atom(s) => {
+                let char_list: Vec<Term> = s.chars()
+                    .map(|c| Term::atom(c.to_string()))
+                    .collect();
+                let list = Self::vec_to_list(char_list);
+                let mut new_subst = subst.clone();
+                if Unifier::unify(chars_term, &list, &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            _ => {
+                // Reverse: chars -> atom
+                let resolved_chars = Unifier::apply_substitution(chars_term, subst);
+                if let Ok(char_terms) = Self::list_to_vec(&resolved_chars) {
+                    let s: String = char_terms.iter().filter_map(|t| {
+                        if let Term::Atom(c) = t { Some(c.as_str()) } else { None }
+                    }).collect();
+                    let atom_term = Term::atom(s);
+                    let mut new_subst = subst.clone();
+                    if Unifier::unify(atom, &atom_term, &mut new_subst) {
+                        solutions.push(new_subst);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_atom_number(atom: &Term, number: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved_atom = Unifier::apply_substitution(atom, subst);
+        let resolved_num = Unifier::apply_substitution(number, subst);
+        match (&resolved_atom, &resolved_num) {
+            (Term::Atom(s), _) => {
+                if let Ok(n) = s.parse::<i64>() {
+                    let mut new_subst = subst.clone();
+                    if Unifier::unify(number, &Term::Number(n), &mut new_subst) {
+                        solutions.push(new_subst);
+                    }
+                }
+            }
+            (_, Term::Number(n)) => {
+                let mut new_subst = subst.clone();
+                if Unifier::unify(atom, &Term::atom(n.to_string()), &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_sub_atom(atom_term: &Term, before: &Term, length: &Term, after: &Term, sub: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved = Unifier::apply_substitution(atom_term, subst);
+        let atom_str = match &resolved {
+            Term::Atom(s) => s.to_string(),
+            _ => return Ok(()),
+        };
+        let chars: Vec<char> = atom_str.chars().collect();
+        let atom_len = chars.len();
+
+        for b in 0..=atom_len {
+            for l in 0..=(atom_len - b) {
+                let a = atom_len - b - l;
+                let substring: String = chars[b..b + l].iter().collect();
+
+                let mut new_subst = subst.clone();
+                if Unifier::unify(before, &Term::Number(b as i64), &mut new_subst) &&
+                   Unifier::unify(length, &Term::Number(l as i64), &mut new_subst) &&
+                   Unifier::unify(after, &Term::Number(a as i64), &mut new_subst) &&
+                   Unifier::unify(sub, &Term::atom(substring), &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_number_chars(number: &Term, chars_term: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved = Unifier::apply_substitution(number, subst);
+        match &resolved {
+            Term::Number(n) => {
+                let char_list: Vec<Term> = n.to_string().chars()
+                    .map(|c| Term::atom(c.to_string()))
+                    .collect();
+                let list = Self::vec_to_list(char_list);
+                let mut new_subst = subst.clone();
+                if Unifier::unify(chars_term, &list, &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            _ => {
+                let resolved_chars = Unifier::apply_substitution(chars_term, subst);
+                if let Ok(char_terms) = Self::list_to_vec(&resolved_chars) {
+                    let s: String = char_terms.iter().filter_map(|t| {
+                        if let Term::Atom(c) = t { Some(c.as_str()) } else { None }
+                    }).collect();
+                    if let Ok(n) = s.parse::<i64>() {
+                        let mut new_subst = subst.clone();
+                        if Unifier::unify(number, &Term::Number(n), &mut new_subst) {
+                            solutions.push(new_subst);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_number_codes(number: &Term, codes_term: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved = Unifier::apply_substitution(number, subst);
+        match &resolved {
+            Term::Number(n) => {
+                let code_list: Vec<Term> = n.to_string().chars()
+                    .map(|c| Term::Number(c as i64))
+                    .collect();
+                let list = Self::vec_to_list(code_list);
+                let mut new_subst = subst.clone();
+                if Unifier::unify(codes_term, &list, &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_char_code(char_term: &Term, code_term: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved_char = Unifier::apply_substitution(char_term, subst);
+        let resolved_code = Unifier::apply_substitution(code_term, subst);
+        match (&resolved_char, &resolved_code) {
+            (Term::Atom(s), _) if s.chars().count() == 1 => {
+                let code = Term::Number(s.chars().next().unwrap() as i64);
+                let mut new_subst = subst.clone();
+                if Unifier::unify(code_term, &code, &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            (_, Term::Number(n)) => {
+                if let Some(c) = char::from_u32(*n as u32) {
+                    let atom = Term::atom(c.to_string());
+                    let mut new_subst = subst.clone();
+                    if Unifier::unify(char_term, &atom, &mut new_subst) {
+                        solutions.push(new_subst);
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    // --- format/3 ---
+
+    pub(crate) fn handle_format(dest: &Term, fmt: &Term, args: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved_fmt = Unifier::apply_substitution(fmt, subst);
+        let resolved_args = Unifier::apply_substitution(args, subst);
+
+        let fmt_str = match &resolved_fmt {
+            Term::Atom(s) => s.to_string(),
+            _ => return Ok(()),
+        };
+
+        let arg_list = Self::list_to_vec(&resolved_args)?;
+
+        // Process ~w, ~a, ~d, ~q placeholders
+        let mut result = String::new();
+        let mut arg_idx = 0;
+        let mut chars = fmt_str.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '~' {
+                if let Some(&next) = chars.peek() {
+                    match next {
+                        'w' | 'a' | 'd' | 'q' | 'p' => {
+                            chars.next();
+                            if arg_idx < arg_list.len() {
+                                let resolved_arg = Unifier::apply_substitution(&arg_list[arg_idx], subst);
+                                result.push_str(&format!("{}", resolved_arg));
+                                arg_idx += 1;
+                            }
+                        }
+                        '~' => { chars.next(); result.push('~'); }
+                        'n' => { chars.next(); result.push('\n'); }
+                        _ => result.push(c),
+                    }
+                }
+            } else {
+                result.push(c);
+            }
+        }
+
+        let resolved_dest = Unifier::apply_substitution(dest, subst);
+        match &resolved_dest {
+            Term::Compound(name, dest_args) if name == "atom" && dest_args.len() == 1 => {
+                let result_atom = Term::atom(result);
+                let mut new_subst = subst.clone();
+                if Unifier::unify(&dest_args[0], &result_atom, &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            _ => {
+                // Output to console
+                print!("{}", result);
+                solutions.push(subst.clone());
+            }
+        }
+        Ok(())
+    }
+
+    // --- Functor inspection ---
+
+    pub(crate) fn handle_functor(term: &Term, name: &Term, arity: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved = Unifier::apply_substitution(term, subst);
+        match &resolved {
+            Term::Atom(a) => {
+                let mut new_subst = subst.clone();
+                if Unifier::unify(name, &Term::Atom(a.clone()), &mut new_subst) &&
+                   Unifier::unify(arity, &Term::Number(0), &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            Term::Number(n) => {
+                let mut new_subst = subst.clone();
+                if Unifier::unify(name, &Term::Number(*n), &mut new_subst) &&
+                   Unifier::unify(arity, &Term::Number(0), &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            Term::Compound(f, args) => {
+                let mut new_subst = subst.clone();
+                if Unifier::unify(name, &Term::Atom(f.clone()), &mut new_subst) &&
+                   Unifier::unify(arity, &Term::Number(args.len() as i64), &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_arg(n: &Term, term: &Term, arg: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved_n = Unifier::apply_substitution(n, subst);
+        let resolved_term = Unifier::apply_substitution(term, subst);
+
+        if let (Term::Number(idx), Term::Compound(_, args)) = (&resolved_n, &resolved_term) {
+            let idx0 = (*idx - 1) as usize; // arg/3 is 1-based
+            if idx0 < args.len() {
+                let mut new_subst = subst.clone();
+                if Unifier::unify(arg, &args[idx0], &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// =.. (univ): Term =.. [Functor | Args]
+    pub(crate) fn handle_univ(term: &Term, list: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        let resolved_term = Unifier::apply_substitution(term, subst);
+        let resolved_list = Unifier::apply_substitution(list, subst);
+
+        match &resolved_term {
+            Term::Compound(f, args) => {
+                let mut elems = vec![Term::Atom(f.clone())];
+                elems.extend(args.iter().cloned());
+                let univ_list = Self::vec_to_list(elems);
+                let mut new_subst = subst.clone();
+                if Unifier::unify(list, &univ_list, &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            Term::Atom(a) => {
+                let univ_list = Self::vec_to_list(vec![Term::Atom(a.clone())]);
+                let mut new_subst = subst.clone();
+                if Unifier::unify(list, &univ_list, &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            Term::Number(n) => {
+                let univ_list = Self::vec_to_list(vec![Term::Number(*n)]);
+                let mut new_subst = subst.clone();
+                if Unifier::unify(list, &univ_list, &mut new_subst) {
+                    solutions.push(new_subst);
+                }
+            }
+            _ => {
+                // Reverse: list -> term
+                if let Ok(elems) = Self::list_to_vec(&resolved_list) {
+                    if !elems.is_empty() {
+                        if let Term::Atom(f) = &elems[0] {
+                            let result = if elems.len() == 1 {
+                                Term::Atom(f.clone())
+                            } else {
+                                Term::compound(f.clone(), elems[1..].to_vec())
+                            };
+                            let mut new_subst = subst.clone();
+                            if Unifier::unify(term, &result, &mut new_subst) {
+                                solutions.push(new_subst);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn handle_copy_term(original: &Term, copy: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) {
+        let resolved = Unifier::apply_substitution(original, subst);
+        // Rename all variables in the resolved term
+        let mut counter = subst.len();
+        fn rename_vars(term: &Term, counter: &mut usize) -> Term {
+            match term {
+                Term::Variable(_) => {
+                    *counter += 1;
+                    Term::var(format!("_Copy{}", counter))
+                }
+                Term::Compound(f, args) => {
+                    let new_args = args.iter().map(|a| rename_vars(a, counter)).collect();
+                    Term::compound(f.clone(), new_args)
+                }
+                other => other.clone(),
+            }
+        }
+        let renamed = rename_vars(&resolved, &mut counter);
+        let mut new_subst = subst.clone();
+        if Unifier::unify(copy, &renamed, &mut new_subst) {
+            solutions.push(new_subst);
+        }
+    }
+
+    pub(crate) fn handle_writeln(term: &Term, subst: &mut Substitution, solutions: &mut Vec<Substitution>) {
+        let resolved = Unifier::apply_substitution(term, subst);
+        println!("{}", resolved);
+        solutions.push(subst.clone());
+    }
+
     /// Get a list of all available built-in predicates
     pub fn list_builtins() -> Vec<(String, usize, String)> {
         vec![

@@ -551,7 +551,7 @@ fn test_runtime_error_display() {
     // Occurs when operations receive wrong types (e.g., adding atom to number)
     let error = RuntimeError::TypeMismatch {
         expected: "number".to_string(),
-        found: Term::Atom("hello".to_string()),
+        found: Term::atom("hello"),
         context: "arithmetic evaluation".to_string(),
     };
     let display = format!("{}", error);
@@ -611,7 +611,7 @@ fn test_runtime_error_display() {
     // Test InvalidListStructure
     // List operations expect proper list format
     let error = RuntimeError::InvalidListStructure {
-        term: Term::Atom("not_a_list".to_string()),
+        term: Term::atom("not_a_list"),
         expected: "proper list".to_string(),
     };
     let display = format!("{}", error);

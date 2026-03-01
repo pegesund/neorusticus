@@ -139,20 +139,76 @@ impl Parser {
     }
     
     /// Parse expressions with full operator precedence
-    /// 
-    /// This is the top level of our precedence climbing parser.
-    /// It starts with the lowest precedence operators and works its way up.
-    /// 
-    /// Precedence levels (highest to lowest binding):
-    /// 1. Primary terms (atoms, variables, numbers, parentheses) - tightest binding
-    /// 2. Multiplicative (*, //, mod)
-    /// 3. Additive (+, -)
-    /// 4. Comparison (>, <, >=, =<, =:=, =\=)
-    /// 5. Unification (=, \=, is) - loosest binding
-    /// 
-    /// Each level calls the next higher precedence level to get its operands.
+    ///
+    /// Precedence levels (lowest to highest binding):
+    /// 1. Disjunction (;) - 1100
+    /// 2. If-then (->) - 1050
+    /// 3. Conjunction (,) - 1000
+    /// 4. Unification (=, \=, is, ==, \==) - 700
+    /// 5. Comparison (>, <, >=, =<, =:=, =\=) - 700
+    /// 6. Additive (+, -)
+    /// 7. Multiplicative (*, //, mod)
+    /// 8. Unary (\+, -)
+    /// 9. Primary (atoms, variables, numbers, parens, lists)
     pub fn parse_expression(&mut self) -> ParseResult<Term> {
-        self.parse_unification()
+        self.parse_disjunction()
+    }
+
+    /// Parse disjunction (;) - precedence 1100, right-associative
+    /// Right-associativity ensures `(A -> B ; C -> D ; E)` parses as
+    /// `';'('->'(A,B), ';'('->'(C,D), E))` which the engine needs to
+    /// detect nested if-then-else patterns.
+    fn parse_disjunction(&mut self) -> ParseResult<Term> {
+        let left = self.parse_if_then()?;
+        if self.check(&Token::Semicolon) {
+            self.advance();
+            let right = self.parse_disjunction()?;
+            Ok(Term::compound(";".to_string(), vec![left, right]))
+        } else {
+            Ok(left)
+        }
+    }
+
+    /// Parse if-then (->) - precedence 1050
+    fn parse_if_then(&mut self) -> ParseResult<Term> {
+        let left = self.parse_conjunction()?;
+        if self.check(&Token::Arrow) {
+            self.advance();
+            let right = self.parse_conjunction()?;
+            Ok(Term::compound("->".to_string(), vec![left, right]))
+        } else {
+            Ok(left)
+        }
+    }
+
+    /// Parse conjunction (,) - precedence 1000
+    ///
+    /// Comma is only reached via parse_expression (rule bodies, queries,
+    /// parenthesized subexpressions). Argument lists and list elements
+    /// enter at parse_negation, which is below this level, so commas
+    /// in those contexts are treated as separators by the caller.
+    fn parse_conjunction(&mut self) -> ParseResult<Term> {
+        let mut left = self.parse_negation()?;
+        while self.check(&Token::Comma) {
+            self.advance();
+            let right = self.parse_negation()?;
+            left = Term::compound(",".to_string(), vec![left, right]);
+        }
+        Ok(left)
+    }
+
+    /// Parse negation-as-failure (\+) - precedence 900 (prefix, fy)
+    ///
+    /// \+ Goal succeeds when Goal has no solutions.
+    /// Right-recursive (fy) so \+ \+ X is valid.
+    fn parse_negation(&mut self) -> ParseResult<Term> {
+        if self.check(&Token::NotProvable) {
+            self.advance();
+            let operand = self.parse_negation()?;
+            Ok(Term::compound("\\+".to_string(), vec![operand]))
+        } else {
+            self.parse_unification()
+        }
     }
     
     /// Parse unification operators (=, \=, is) - lowest precedence
@@ -175,7 +231,7 @@ impl Parser {
             self.advance(); // consume operator
             let right = self.parse_comparison()?;
             // Build compound term: operator(left, right)
-            left = Term::Compound(op, vec![left, right]);
+            left = Term::compound(op, vec![left, right]);
         }
         
         Ok(left)
@@ -196,7 +252,7 @@ impl Parser {
         while let Some(op) = self.get_comparison_op() {
             self.advance(); // consume operator
             let right = self.parse_additive()?;
-            left = Term::Compound(op, vec![left, right]);
+            left = Term::compound(op, vec![left, right]);
         }
         
         Ok(left)
@@ -223,7 +279,7 @@ impl Parser {
             };
             self.advance();
             let right = self.parse_multiplicative()?;
-            left = Term::Compound(op, vec![left, right]);
+            left = Term::compound(op, vec![left, right]);
         }
         
         Ok(left)
@@ -249,7 +305,7 @@ impl Parser {
             };
             self.advance();
             let right = self.parse_unary()?;
-            left = Term::Compound(op, vec![left, right]);
+            left = Term::compound(op, vec![left, right]);
         }
         
         Ok(left)
@@ -295,10 +351,10 @@ impl Parser {
                     self.advance(); // consume '('
                     let args = self.parse_argument_list()?;
                     self.expect(Token::RightParen)?;
-                    Ok(Term::Compound(name, args))
+                    Ok(Term::compound(name, args))
                 } else {
                     // Simple atom
-                    Ok(Term::Atom(name))
+                    Ok(Term::Atom(name.into()))
                 }
             }
             Token::Variable(name) => {
@@ -307,13 +363,13 @@ impl Parser {
                 if name == "_" {
                     // Anonymous variable - generate unique name
                     self.anon_var_counter += 1;
-                    Ok(Term::Variable(format!("_G{}", self.anon_var_counter)))
+                    Ok(Term::var(format!("_G{}", self.anon_var_counter)))
                 } else if name.starts_with("_") && name.len() > 1 {
                     // Named underscore variables like _temp remain unchanged
-                    Ok(Term::Variable(name))
+                    Ok(Term::Variable(name.into()))
                 } else {
                     // Regular variables remain unchanged
-                    Ok(Term::Variable(name))
+                    Ok(Term::Variable(name.into()))
                 }
             }
             Token::Number(n) => {
@@ -324,7 +380,7 @@ impl Parser {
             Token::Cut => {
                 // The cut operator (!) is represented as a special atom
                 self.advance();
-                Ok(Term::Atom("!".to_string()))
+                Ok(Term::atom("!"))
             }
             Token::LeftBracket => {
                 // Lists have special syntax and structure, delegate to parse_list
@@ -344,7 +400,7 @@ impl Parser {
                 // it can't be part of a negative number literal
                 self.advance();
                 let operand = self.parse_unary()?;
-                Ok(Term::Compound("-".to_string(), vec![operand]))
+                Ok(Term::compound("-".to_string(), vec![operand]))
             }
             _ => {
                 // Anything else is an error - provide helpful feedback
@@ -377,19 +433,20 @@ impl Parser {
     /// This handles both foo() (empty args) and foo(a, b, c) (multiple args).
     pub fn parse_argument_list(&mut self) -> ParseResult<Vec<Term>> {
         let mut args = Vec::new();
-        
+
         // Check for empty argument list
         if !self.check(&Token::RightParen) {
-            // Parse first argument
-            args.push(self.parse_expression()?);
-            
+            // Parse first argument at negation level (precedence 999).
+            // This is below conjunction, so commas are separators here.
+            args.push(self.parse_negation()?);
+
             // Parse remaining arguments (comma-separated)
             while self.check(&Token::Comma) {
                 self.advance(); // consume ','
-                args.push(self.parse_expression()?);
+                args.push(self.parse_negation()?);
             }
         }
-        
+
         Ok(args)
     }
     
@@ -405,6 +462,8 @@ impl Parser {
             Token::Unify => Some("=".to_string()),
             Token::NotUnify => Some("\\=".to_string()),
             Token::Is => Some("is".to_string()),
+            Token::StructEq => Some("==".to_string()),
+            Token::StructNeq => Some("\\==".to_string()),
             _ => None,
         }
     }
@@ -452,23 +511,24 @@ impl Parser {
         if self.check(&Token::RightBracket) {
             // Empty list [] is represented as a special atom
             self.advance();
-            return Ok(Term::Atom("[]".to_string()));
+            return Ok(Term::atom("[]"));
         }
         
-        // Parse list elements
+        // Parse list elements at negation level (precedence 999).
+        // Commas are separators here, not conjunction operators.
         let mut elements = Vec::new();
-        elements.push(self.parse_expression()?);
-        
+        elements.push(self.parse_negation()?);
+
         // Parse additional comma-separated elements
         while self.check(&Token::Comma) {
             self.advance(); // consume ','
-            elements.push(self.parse_expression()?);
+            elements.push(self.parse_negation()?);
         }
-        
+
         // Check for tail notation [H|T]
         let tail = if self.check(&Token::Pipe) {
             self.advance(); // consume '|'
-            Some(Box::new(self.parse_expression()?))
+            Some(Box::new(self.parse_negation()?))
         } else {
             None
         };
@@ -477,12 +537,12 @@ impl Parser {
         
         // Build list structure from right to left
         // Start with the tail (empty list or variable)
-        let mut result = tail.unwrap_or_else(|| Box::new(Term::Atom("[]".to_string())));
+        let mut result = tail.unwrap_or_else(|| Box::new(Term::atom("[]")));
         
         // Prepend each element using the dot functor
         // [1,2,3] becomes .(1, .(2, .(3, [])))
         for element in elements.into_iter().rev() {
-            result = Box::new(Term::Compound(".".to_string(), vec![element, *result]));
+            result = Box::new(Term::compound(".".to_string(), vec![element, *result]));
         }
         
         Ok(*result)
@@ -501,39 +561,46 @@ impl Parser {
     /// 4. If no, it's a fact
     pub fn parse_clause(&mut self) -> ParseResult<Clause> {
         let head = self.parse_expression()?;
-        
+
         if self.check(&Token::Rule) {
             // Rule: head :- body
+            // Parse the entire body as one expression (handles ;, ->, , etc.)
+            // then flatten top-level conjunctions into a goal list.
             self.advance(); // consume ':-'
-            let body = self.parse_goal_list()?;
+            let body_expr = self.parse_expression()?;
+            let body = Self::flatten_conjunction(body_expr);
             Ok(Clause::rule(head, body))
         } else {
             // Fact: just head
             Ok(Clause::fact(head))
         }
     }
-    
-    /// Parse a list of goals separated by commas
-    /// 
-    /// Goals are the expressions in a rule body or query.
-    /// They're separated by commas which represent logical AND.
-    /// 
-    /// Example: parent(X, Y), ancestor(Y, Z)
-    /// 
-    /// Each goal can be any expression (typically compound terms).
+
+    /// Parse a list of goals (rule body or query).
+    ///
+    /// Parses the entire goal list as a single expression and flattens
+    /// top-level conjunctions. This correctly handles operator precedence
+    /// so that `a, b ; c, d` is one goal (a disjunction) rather than four.
     pub fn parse_goal_list(&mut self) -> ParseResult<Vec<Term>> {
-        let mut goals = Vec::new();
-        
-        // Parse first goal (required - empty goal list is not allowed)
-        goals.push(self.parse_expression()?);
-        
-        // Parse additional comma-separated goals
-        while self.check(&Token::Comma) {
-            self.advance(); // consume ','
-            goals.push(self.parse_expression()?);
+        let expr = self.parse_expression()?;
+        Ok(Self::flatten_conjunction(expr))
+    }
+
+    /// Flatten a conjunction tree into a Vec of goals.
+    ///
+    /// `','(a, ','(b, c))` becomes `[a, b, c]`.
+    /// Non-conjunction terms are returned as a single-element vec.
+    /// Disjunctions, if-then-else etc. are NOT flattened — they become
+    /// single goals that the engine interprets.
+    fn flatten_conjunction(term: Term) -> Vec<Term> {
+        match term {
+            Term::Compound(ref name, ref args) if name == "," && args.len() == 2 => {
+                let mut goals = Self::flatten_conjunction(args[0].clone());
+                goals.extend(Self::flatten_conjunction(args[1].clone()));
+                goals
+            }
+            other => vec![other],
         }
-        
-        Ok(goals)
     }
     
     /// Parse a query (goals ending with ? or .)
@@ -683,7 +750,7 @@ impl Parser {
             Term::Compound(_, args) => {
                 // Check that all arguments in head are valid
                 // Arguments can be atoms, variables, numbers, or compounds
-                for arg in args {
+                for arg in args.iter() {
                     Self::validate_head_argument(arg)?;
                 }
                 Ok(())
@@ -713,7 +780,7 @@ impl Parser {
             Term::Atom(_) | Term::Variable(_) | Term::Number(_) => Ok(()),
             Term::Compound(_, args) => {
                 // Recursively validate nested compound arguments
-                for nested_arg in args {
+                for nested_arg in args.iter() {
                     Self::validate_head_argument(nested_arg)?;
                 }
                 Ok(())

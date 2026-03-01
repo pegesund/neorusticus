@@ -16,9 +16,10 @@
 //! against a database of clauses. It includes stack overflow protection,
 //! cut handling, variable renaming, and comprehensive error reporting.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt;
-use crate::ast::{Term, Clause};
+use crate::ast::{Term, PStr, Clause};
 use crate::error::{ParseError, RuntimeError, ParseResult, RuntimeResult};
 use crate::lexer::{Token, Tokenizer};
 use crate::parser::Parser;
@@ -42,7 +43,7 @@ impl ExecutionContext {
             cut_called: false,
             cut_level: 0,
             stack_depth: 0,
-            max_stack_depth: 100, // Conservative default for safety
+            max_stack_depth: 10000, // High default for complex rule sets
             current_predicate: "unknown".to_string(),
         }
     }
@@ -211,12 +212,68 @@ impl fmt::Display for EngineStats {
     }
 }
 
+/// Custom predicate callback type.
+/// Takes the arguments (already resolved through substitution) and the current substitution.
+/// Returns a Vec of substitutions representing each successful result.
+pub type CustomPredicate = Box<dyn Fn(&[Term], &Substitution) -> Vec<Substitution>>;
+
+/// Profiling counters for performance analysis
+#[derive(Debug)]
+pub struct ProfilingCounters {
+    pub rename_calls: Cell<u64>,
+    pub goals_processed: Cell<u64>,
+    pub clause_attempts: Cell<u64>,
+    pub subst_clones: Cell<u64>,
+    pub builtin_calls: Cell<u64>,
+    pub custom_calls: Cell<u64>,
+}
+
+impl ProfilingCounters {
+    pub fn new() -> Self {
+        Self {
+            rename_calls: Cell::new(0),
+            goals_processed: Cell::new(0),
+            clause_attempts: Cell::new(0),
+            subst_clones: Cell::new(0),
+            builtin_calls: Cell::new(0),
+            custom_calls: Cell::new(0),
+        }
+    }
+
+    pub fn reset(&self) {
+        self.rename_calls.set(0);
+        self.goals_processed.set(0);
+        self.clause_attempts.set(0);
+        self.subst_clones.set(0);
+        self.builtin_calls.set(0);
+        self.custom_calls.set(0);
+    }
+
+    pub fn print_summary(&self) {
+        eprintln!("  Profiling:");
+        eprintln!("    goals: {}, clause_attempts: {}, renames: {}, subst_clones: {}",
+            self.goals_processed.get(), self.clause_attempts.get(),
+            self.rename_calls.get(), self.subst_clones.get());
+        eprintln!("    builtins: {}, custom: {}",
+            self.builtin_calls.get(), self.custom_calls.get());
+    }
+}
+
 /// Main Prolog execution engine
 pub struct PrologEngine {
     clauses: Vec<Clause>,
-    variable_counter: usize,
-    max_solutions: usize,
+    /// Index from (functor, arity) to indices in `clauses` for fast lookup
+    clause_index: HashMap<(String, usize), Vec<usize>>,
+    /// Counter for generating unique variable names (interior mutability for &self access)
+    variable_counter: Cell<usize>,
+    /// Max solutions per query (interior mutability for findall)
+    max_solutions: Cell<usize>,
     stats: EngineStats,
+    /// Custom predicates registered by the host application.
+    /// Key is (functor, arity). Checked before the clause database.
+    custom_predicates: HashMap<(String, usize), CustomPredicate>,
+    /// Profiling counters
+    pub profiling: ProfilingCounters,
 }
 
 impl PrologEngine {
@@ -224,16 +281,19 @@ impl PrologEngine {
     pub fn new() -> Self {
         PrologEngine {
             clauses: Vec::new(),
-            variable_counter: 0,
-            max_solutions: 100,
+            clause_index: HashMap::new(),
+            variable_counter: Cell::new(0),
+            max_solutions: Cell::new(100),
             stats: EngineStats::new(),
+            custom_predicates: HashMap::new(),
+            profiling: ProfilingCounters::new(),
         }
     }
     
     /// Create a new Prolog engine with custom limits
     pub fn with_limits(max_solutions: usize) -> Self {
         let mut engine = Self::new();
-        engine.max_solutions = max_solutions;
+        engine.max_solutions.set(max_solutions);
         engine.stats.max_solutions = max_solutions;
         engine
     }
@@ -327,6 +387,14 @@ impl PrologEngine {
     pub fn add_clause(&mut self, clause: Clause) {
         // Update the clause count for statistics
         self.stats.clause_count += 1;
+        let idx = self.clauses.len();
+        // Build index entry by functor/arity
+        let key = match &clause.head {
+            Term::Compound(functor, args) => (functor.to_string(), args.len()),
+            Term::Atom(functor) => (functor.to_string(), 0),
+            _ => ("_".to_string(), 0),
+        };
+        self.clause_index.entry(key).or_default().push(idx);
         // Add to the clause vector (acts as our knowledge base)
         self.clauses.push(clause);
     }
@@ -360,6 +428,21 @@ impl PrologEngine {
         self.add_clause(clause);
     }
     
+    /// Register a custom predicate implemented in Rust.
+    ///
+    /// Custom predicates are checked BEFORE the clause database, providing
+    /// a fast path for predicates with many facts (e.g., compound_pair/3
+    /// with 97K entries backed by a HashMap).
+    pub fn register_custom_predicate<F>(&mut self, functor: &str, arity: usize, handler: F)
+    where
+        F: Fn(&[Term], &Substitution) -> Vec<Substitution> + 'static,
+    {
+        self.custom_predicates.insert(
+            (functor.to_string(), arity),
+            Box::new(handler),
+        );
+    }
+
     /// Get all clauses in the database
     pub fn get_clauses(&self) -> &[Clause] {
         &self.clauses
@@ -373,58 +456,63 @@ impl PrologEngine {
         // Reset statistics but preserve the configured limits
         // We keep max_solutions as it's a configuration, not a statistic
         self.stats = EngineStats::new();
-        self.stats.max_solutions = self.max_solutions;
-        
+        self.stats.max_solutions = self.max_solutions.get();
+
         // Reset the variable counter used for renaming
-        self.variable_counter = 0;
+        self.variable_counter.set(0);
     }
     
     /// Rename variables in a clause to avoid conflicts
-    fn rename_clause_variables(&mut self, clause: &Clause) -> Clause {
-        // Create a mapping from original variable names to new unique names
-        // This prevents variable name conflicts when using the same clause multiple times
-        let mut var_map = HashMap::new();
-        
-        // Inner function to recursively rename variables in a term
-        fn rename_term(term: &Term, var_map: &mut HashMap<String, String>, counter: &mut usize) -> Term {
+    fn rename_clause_variables(&self, clause: &Clause) -> Clause {
+        self.profiling.rename_calls.set(self.profiling.rename_calls.get() + 1);
+        let mut var_map: HashMap<PStr, PStr> = HashMap::new();
+        let mut counter = self.variable_counter.get();
+
+        // Returns Some(new_term) if any variable was renamed, None if term is ground.
+        fn rename_term_opt(term: &Term, var_map: &mut HashMap<PStr, PStr>, counter: &mut usize) -> Option<Term> {
             match term {
                 Term::Variable(var) => {
-                    // Check if we've already renamed this variable
-                    if let Some(new_var) = var_map.get(var) {
-                        // Use the existing renamed version for consistency
-                        Term::Variable(new_var.clone())
+                    if let Some(new_var) = var_map.get(var.as_str()) {
+                        Some(Term::var(new_var.clone()))
                     } else {
-                        // Create a new unique variable name with _G prefix
-                        // _G stands for "generated" and is a Prolog convention
-                        let new_var = format!("_G{}", counter);
+                        let new_var: PStr = format!("_G{}", counter).into();
                         *counter += 1;
-                        
-                        // Store the mapping for future occurrences of this variable
                         var_map.insert(var.clone(), new_var.clone());
-                        Term::Variable(new_var)
+                        Some(Term::var(new_var))
                     }
                 }
                 Term::Compound(functor, args) => {
-                    // Recursively rename variables in all arguments
-                    let new_args: Vec<Term> = args.iter()
-                        .map(|arg| rename_term(arg, var_map, counter))
-                        .collect();
-                    Term::Compound(functor.clone(), new_args)
+                    // Find first changed argument — only allocate if something changed
+                    for (i, arg) in args.iter().enumerate() {
+                        if let Some(new_arg) = rename_term_opt(arg, var_map, counter) {
+                            let mut new_args = Vec::with_capacity(args.len());
+                            for j in 0..i {
+                                new_args.push(args[j].clone()); // O(1) with Rc for ground sub-terms
+                            }
+                            new_args.push(new_arg);
+                            for j in (i + 1)..args.len() {
+                                new_args.push(rename_term_opt(&args[j], var_map, counter)
+                                    .unwrap_or_else(|| args[j].clone()));
+                            }
+                            return Some(Term::compound(functor.clone(), new_args));
+                        }
+                    }
+                    None // No variables found — caller reuses original
                 }
-                // Atoms and numbers don't contain variables, return as-is
-                _ => term.clone(),
+                _ => None, // Atoms and numbers are ground
             }
         }
-        
-        // Rename variables in the head
-        let new_head = rename_term(&clause.head, &mut var_map, &mut self.variable_counter);
-        
-        // Rename variables in the body, using the same var_map to ensure consistency
-        // Variables with the same name in head and body get the same new name
+
+        let new_head = rename_term_opt(&clause.head, &mut var_map, &mut counter)
+            .unwrap_or_else(|| clause.head.clone());
+
         let new_body: Vec<Term> = clause.body.iter()
-            .map(|goal| rename_term(goal, &mut var_map, &mut self.variable_counter))
+            .map(|goal| rename_term_opt(goal, &mut var_map, &mut counter)
+                .unwrap_or_else(|| goal.clone()))
             .collect();
-        
+
+        self.variable_counter.set(counter);
+
         Clause { head: new_head, body: new_body }
     }
     
@@ -451,15 +539,16 @@ impl PrologEngine {
     }
     
     /// Recursive goal solving with cut handling
-    fn solve_goals_with_cut(&mut self, goals: Vec<Term>, subst: Substitution, 
+    fn solve_goals_with_cut(&self, goals: Vec<Term>, subst: Substitution,
                            context: &mut ExecutionContext, solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
+        self.profiling.goals_processed.set(self.profiling.goals_processed.get() + 1);
         // Check solution limit to prevent runaway queries
         // This protects against infinite or very large result sets
-        if solutions.len() >= self.max_solutions {
+        if solutions.len() >= self.max_solutions.get() {
             return Err(RuntimeError::ArithmeticError {
                 operation: "query".to_string(),
                 operands: vec![],
-                reason: format!("Too many solutions (limit: {})", self.max_solutions),
+                reason: format!("Too many solutions (limit: {})", self.max_solutions.get()),
             });
         }
         
@@ -473,33 +562,239 @@ impl PrologEngine {
         // Process the first goal in the list
         let current_goal = &goals[0];
         let remaining_goals = goals[1..].to_vec();
-        
-        // Track predicate for stack overflow detection
-        // Format as functor/arity for clear error messages
-        let predicate_name = match current_goal {
-            Term::Compound(functor, args) => format!("{}/{}", functor, args.len()),
-            Term::Atom(functor) => format!("{}/0", functor),
-            _ => "unknown".to_string(),
-        };
-        
-        // CRITICAL: Check stack depth BEFORE any recursive work
-        // This prevents stack overflow by catching deep recursion early
-        context.enter_predicate(predicate_name.clone())?;
-        
+
+        // Fast stack depth check - only format predicate name on overflow
+        context.stack_depth += 1;
+        if context.stack_depth > context.max_stack_depth {
+            let predicate_name = match current_goal {
+                Term::Compound(functor, args) => format!("{}/{}", functor, args.len()),
+                Term::Atom(functor) => format!("{}/0", functor),
+                _ => "unknown".to_string(),
+            };
+            context.stack_depth -= 1;
+            return Err(RuntimeError::StackOverflow {
+                depth: context.stack_depth + 1,
+                predicate: predicate_name,
+            });
+        }
+
         // Delegate to internal method for actual goal solving
-        // This separation ensures consistent stack tracking
         let result = self.solve_goal_internal(current_goal, remaining_goals, subst, context, solutions);
-        
+
         // Always exit the predicate, even if solving failed
-        context.exit_predicate();
+        context.stack_depth -= 1;
         result
     }
     
+    /// Build a Prolog list term from a Vec of terms.
+    /// `[a, b, c]` becomes `.(a, .(b, .(c, [])))`
+    fn terms_to_list(terms: Vec<Term>) -> Term {
+        let mut list = Term::atom("[]");
+        for term in terms.into_iter().rev() {
+            list = Term::compound(".", vec![term, list]);
+        }
+        list
+    }
+
     /// Internal goal solving to ensure consistent stack tracking
-    fn solve_goal_internal(&mut self, current_goal: &Term, remaining_goals: Vec<Term>, 
-                          subst: Substitution, context: &mut ExecutionContext, 
+    fn solve_goal_internal(&self, current_goal: &Term, remaining_goals: Vec<Term>,
+                          subst: Substitution, context: &mut ExecutionContext,
                           solutions: &mut Vec<Substitution>) -> RuntimeResult<()> {
-        // First, check if this is a built-in predicate
+        // Handle special control flow constructs before builtins/clause-db
+        match current_goal {
+            // Conjunction: ,(A, B) — solve A then B
+            Term::Compound(name, args) if name == "," && args.len() == 2 => {
+                let mut new_goals = vec![args[0].clone(), args[1].clone()];
+                new_goals.extend(remaining_goals);
+                let substituted: Vec<Term> = new_goals.iter()
+                    .map(|g| Unifier::apply_substitution(g, &subst))
+                    .collect();
+                return self.solve_goals_with_cut(substituted, subst, context, solutions);
+            }
+
+            // Disjunction: ;(A, B)
+            // Special case: ;(->(Cond, Then), Else) is if-then-else
+            Term::Compound(name, args) if name == ";" && args.len() == 2 => {
+                if let Term::Compound(arrow, if_args) = &args[0] {
+                    if arrow == "->" && if_args.len() == 2 {
+                        // If-then-else: (Cond -> Then ; Else)
+                        let cond = &if_args[0];
+                        let then_branch = &if_args[1];
+                        let else_branch = &args[1];
+
+                        let cond_applied = Unifier::apply_substitution(cond, &subst);
+                        let mut cond_solutions = Vec::new();
+
+                        // Save and isolate cut state for condition
+                        let saved_cut = context.is_cut_called();
+                        context.reset_cut();
+                        let _ = self.solve_goals_with_cut(
+                            vec![cond_applied], subst.clone(), context, &mut cond_solutions);
+                        context.reset_cut();
+                        if saved_cut { context.cut(); }
+
+                        if let Some(cond_sub) = cond_solutions.into_iter().next() {
+                            // Condition succeeded — commit to Then branch
+                            let then_applied = Unifier::apply_substitution(then_branch, &cond_sub);
+                            let mut goals = vec![then_applied];
+                            goals.extend(remaining_goals.iter()
+                                .map(|g| Unifier::apply_substitution(g, &cond_sub)));
+                            self.solve_goals_with_cut(goals, cond_sub, context, solutions)?;
+                        } else {
+                            // Condition failed — run Else branch
+                            let else_applied = Unifier::apply_substitution(else_branch, &subst);
+                            let mut goals = vec![else_applied];
+                            goals.extend(remaining_goals.iter()
+                                .map(|g| Unifier::apply_substitution(g, &subst)));
+                            self.solve_goals_with_cut(goals, subst, context, solutions)?;
+                        }
+                        return Ok(());
+                    }
+                }
+
+                // Plain disjunction: try left branch, then right branch
+                let left = Unifier::apply_substitution(&args[0], &subst);
+                let mut left_goals = vec![left];
+                left_goals.extend(remaining_goals.iter()
+                    .map(|g| Unifier::apply_substitution(g, &subst)));
+                self.solve_goals_with_cut(
+                    left_goals, subst.clone(), context, solutions)?;
+
+                if !context.is_cut_called() {
+                    let right = Unifier::apply_substitution(&args[1], &subst);
+                    let mut right_goals = vec![right];
+                    right_goals.extend(remaining_goals.iter()
+                        .map(|g| Unifier::apply_substitution(g, &subst)));
+                    self.solve_goals_with_cut(right_goals, subst, context, solutions)?;
+                }
+                return Ok(());
+            }
+
+            // If-then without else: ->(Cond, Then)
+            Term::Compound(name, args) if name == "->" && args.len() == 2 => {
+                let cond = &args[0];
+                let then_branch = &args[1];
+
+                let cond_applied = Unifier::apply_substitution(cond, &subst);
+                let mut cond_solutions = Vec::new();
+
+                let saved_cut = context.is_cut_called();
+                context.reset_cut();
+                let _ = self.solve_goals_with_cut(
+                    vec![cond_applied], subst.clone(), context, &mut cond_solutions);
+                context.reset_cut();
+                if saved_cut { context.cut(); }
+
+                if let Some(cond_sub) = cond_solutions.into_iter().next() {
+                    let then_applied = Unifier::apply_substitution(then_branch, &cond_sub);
+                    let mut goals = vec![then_applied];
+                    goals.extend(remaining_goals.iter()
+                        .map(|g| Unifier::apply_substitution(g, &cond_sub)));
+                    self.solve_goals_with_cut(goals, cond_sub, context, solutions)?;
+                }
+                return Ok(());
+            }
+
+            // Negation-as-failure: \+(Goal)
+            Term::Compound(name, args) if name == "\\+" && args.len() == 1 => {
+                let goal = Unifier::apply_substitution(&args[0], &subst);
+                let mut naf_solutions = Vec::new();
+
+                let saved_cut = context.is_cut_called();
+                context.reset_cut();
+                let result = self.solve_goals_with_cut(
+                    vec![goal], subst.clone(), context, &mut naf_solutions);
+                context.reset_cut();
+                if saved_cut { context.cut(); }
+
+                let succeeded = result.is_ok() && !naf_solutions.is_empty();
+
+                if !succeeded {
+                    // Goal failed → \+ succeeds. Continue with remaining goals.
+                    let substituted: Vec<Term> = remaining_goals.iter()
+                        .map(|g| Unifier::apply_substitution(g, &subst))
+                        .collect();
+                    self.solve_goals_with_cut(substituted, subst, context, solutions)?;
+                }
+                return Ok(());
+            }
+
+            // findall(Template, Goal, Bag)
+            Term::Compound(name, args) if name == "findall" && args.len() == 3 => {
+                let template = &args[0];
+                let goal = &args[1];
+                let bag = &args[2];
+
+                let applied_goal = Unifier::apply_substitution(goal, &subst);
+                let mut findall_solutions = Vec::new();
+
+                let saved_cut = context.is_cut_called();
+                let old_max = self.max_solutions.get();
+                self.max_solutions.set(10000); // High limit for findall
+                context.reset_cut();
+                // findall succeeds even if the goal fails; errors (including stack overflow) are caught
+                let findall_result = self.solve_goals_with_cut(
+                    vec![applied_goal], subst.clone(), context, &mut findall_solutions);
+                if let Err(ref e) = findall_result {
+                    eprintln!("[findall] error during execution: {:?}", e);
+                }
+                self.max_solutions.set(old_max);
+                context.reset_cut();
+                if saved_cut { context.cut(); }
+
+                // Collect template instances for each solution
+                let collected: Vec<Term> = findall_solutions.iter()
+                    .map(|sol| Unifier::apply_substitution(template, sol))
+                    .collect();
+
+                let list = Self::terms_to_list(collected);
+
+                // Unify Bag with the collected list
+                let applied_bag = Unifier::apply_substitution(bag, &subst);
+                let mut new_subst = subst;
+                if Unifier::unify(&applied_bag, &list, &mut new_subst) {
+                    let substituted: Vec<Term> = remaining_goals.iter()
+                        .map(|g| Unifier::apply_substitution(g, &new_subst))
+                        .collect();
+                    self.solve_goals_with_cut(substituted, new_subst, context, solutions)?;
+                }
+                return Ok(());
+            }
+
+            _ => {} // Fall through to builtin/clause-db handling
+        }
+
+        // Check custom predicates first (fast path for large fact tables)
+        let custom_key = match current_goal {
+            Term::Compound(functor, args) => Some((functor.to_string(), args.len())),
+            Term::Atom(functor) => Some((functor.to_string(), 0)),
+            _ => None,
+        };
+        if let Some(ref key) = custom_key {
+            if self.custom_predicates.contains_key(key) {
+                self.profiling.custom_calls.set(self.profiling.custom_calls.get() + 1);
+                let args: Vec<Term> = match current_goal {
+                    Term::Compound(_, a) => a.iter()
+                        .map(|t| Unifier::apply_substitution(t, &subst))
+                        .collect(),
+                    _ => vec![],
+                };
+                // We need to call the custom predicate through a raw pointer
+                // to avoid borrow checker issues with &self and &mut self
+                let handler_ptr = &*self.custom_predicates[key] as *const dyn Fn(&[Term], &Substitution) -> Vec<Substitution>;
+                let custom_solutions = unsafe { (*handler_ptr)(&args, &subst) };
+                for solution_subst in custom_solutions {
+                    let substituted_goals: Vec<Term> = remaining_goals.iter()
+                        .map(|goal| Unifier::apply_substitution(goal, &solution_subst))
+                        .collect();
+                    self.solve_goals_with_cut(substituted_goals, solution_subst, context, solutions)?;
+                    if context.is_cut_called() { break; }
+                }
+                return Ok(());
+            }
+        }
+
+        // Check if this is a built-in predicate
         // Built-ins are handled specially and don't search the clause database
         let is_builtin = match current_goal {
             Term::Compound(functor, args) => BuiltinPredicates::is_builtin(functor, args.len()),
@@ -508,6 +803,7 @@ impl PrologEngine {
         };
         
         if is_builtin {
+            self.profiling.builtin_calls.set(self.profiling.builtin_calls.get() + 1);
             // Handle built-in predicate through the builtins module
             let mut builtin_solutions = Vec::new();
             let mut builtin_subst = subst.clone();
@@ -534,48 +830,103 @@ impl PrologEngine {
             }
         } else {
             // User-defined predicate: search the clause database
-            // Clone clauses to avoid borrowing issues during recursion
-            let clauses = self.clauses.clone();
-            
-            // Try to unify with each clause in the database
-            for clause in clauses.iter() {
-                // Rename variables in the clause to avoid conflicts
-                // Each use of a clause gets fresh variable names
-                let renamed_clause = self.rename_clause_variables(clause);
+            // Use index to find only matching functor/arity clauses
+            let goal_key = match current_goal {
+                Term::Compound(functor, args) => Some((functor.to_string(), args.len())),
+                Term::Atom(functor) => Some((functor.to_string(), 0)),
+                _ => None,
+            };
+            // Collect matching indices (cheap clone of Vec<usize>) instead of
+            // cloning all matching Clause values. rename_clause_variables creates
+            // new terms anyway, so the original clause only needs to be borrowed.
+            let matching_indices: Vec<usize> = if let Some(ref key) = goal_key {
+                if let Some(indices) = self.clause_index.get(key) {
+                    indices.clone()
+                } else {
+                    Vec::new()
+                }
+            } else {
+                (0..self.clauses.len()).collect()
+            };
+
+            // Try to unify with each matching clause
+            for &idx in matching_indices.iter() {
+                self.profiling.clause_attempts.set(self.profiling.clause_attempts.get() + 1);
+                let renamed_clause = self.rename_clause_variables(&self.clauses[idx]);
+                self.profiling.subst_clones.set(self.profiling.subst_clones.get() + 1);
                 let mut new_subst = subst.clone();
-                
-                // Try to unify the goal with the clause head
+
                 if Unifier::unify(current_goal, &renamed_clause.head, &mut new_subst) {
                     // Unification succeeded - the clause matches our goal
-                    
-                    // Add the clause body goals to the remaining goals
-                    // Body goals must be satisfied for the clause to succeed
-                    let mut new_goals = renamed_clause.body;
-                    new_goals.extend(remaining_goals.iter().cloned());
-                    
-                    // Apply current substitution to all new goals
-                    // This propagates variable bindings from unification
-                    let substituted_goals: Vec<Term> = new_goals.iter()
-                        .map(|goal| Unifier::apply_substitution(goal, &new_subst))
-                        .collect();
-                    
-                    // Save and reset cut state for this branch
-                    // Each branch gets its own cut context
-                    let cut_was_called = context.is_cut_called();
-                    context.reset_cut();
-                    
-                    // Recursively solve the new goal list
-                    self.solve_goals_with_cut(substituted_goals, new_subst, context, solutions)?;
-                    
-                    // If cut was called in this branch, don't try more clauses
-                    // Cut commits to the current clause choice
-                    if context.is_cut_called() {
-                        break;
-                    }
-                    
-                    // Restore cut state for parent context
-                    if cut_was_called {
-                        context.cut();
+
+                    if renamed_clause.body.is_empty() {
+                        // Fact (no body): continue directly with remaining goals
+                        let substituted_remaining: Vec<Term> = remaining_goals.iter()
+                            .map(|goal| Unifier::apply_substitution(goal, &new_subst))
+                            .collect();
+                        self.solve_goals_with_cut(substituted_remaining, new_subst, context, solutions)?;
+                        if context.is_cut_called() {
+                            break;
+                        }
+                    } else if remaining_goals.is_empty() {
+                        // Rule with body, no remaining goals: solve body directly
+                        // Still need cut scoping to prevent body cut from leaking
+                        let body_goals: Vec<Term> = renamed_clause.body.iter()
+                            .map(|goal| Unifier::apply_substitution(goal, &new_subst))
+                            .collect();
+
+                        let saved_cut = context.is_cut_called();
+                        context.reset_cut();
+
+                        self.solve_goals_with_cut(body_goals, new_subst, context, solutions)?;
+
+                        let cut_in_body = context.is_cut_called();
+                        context.reset_cut();
+                        if saved_cut { context.cut(); }
+
+                        if cut_in_body {
+                            break;
+                        }
+                    } else {
+                        // Rule with body and remaining goals: solve body separately
+                        // This properly scopes cut — cut in the body only affects
+                        // clause selection for THIS predicate, not the caller's choices
+                        let body_goals: Vec<Term> = renamed_clause.body.iter()
+                            .map(|goal| Unifier::apply_substitution(goal, &new_subst))
+                            .collect();
+
+                        let mut body_solutions = Vec::new();
+                        let saved_cut = context.is_cut_called();
+                        context.reset_cut();
+
+                        self.solve_goals_with_cut(body_goals, new_subst, context, &mut body_solutions)?;
+
+                        let cut_in_body = context.is_cut_called();
+
+                        // Restore cut state — body's cut should not leak to caller
+                        context.reset_cut();
+                        if saved_cut { context.cut(); }
+
+                        // For each body solution, continue with remaining goals
+                        for body_subst in body_solutions {
+                            let substituted_remaining: Vec<Term> = remaining_goals.iter()
+                                .map(|goal| Unifier::apply_substitution(goal, &body_subst))
+                                .collect();
+                            self.solve_goals_with_cut(substituted_remaining, body_subst, context, solutions)?;
+                            if context.is_cut_called() {
+                                break;
+                            }
+                        }
+
+                        // If cut was called in the clause body, commit to this clause
+                        if cut_in_body {
+                            break;
+                        }
+
+                        // If cut was called in remaining goals, propagate to caller
+                        if context.is_cut_called() {
+                            break;
+                        }
                     }
                 }
             }
@@ -598,7 +949,7 @@ impl PrologEngine {
             // Check if this solution contains any generated variables
             let mut has_generated_vars = false;
             for var in original_vars {
-                if let Some(value) = solution.get(var) {
+                if let Some(value) = solution.get(var.as_str()) {
                     let final_value = Unifier::apply_substitution(value, solution);
                     if let Term::Variable(v) = &final_value {
                         if v.starts_with("_G") {
@@ -622,7 +973,7 @@ impl PrologEngine {
             // Collect variable bindings for this solution
             let mut bindings = Vec::new();
             for var in original_vars {
-                if let Some(value) = solution.get(var) {
+                if let Some(value) = solution.get(var.as_str()) {
                     // Apply substitution recursively to get the final value
                     // This resolves chains like X -> Y, Y -> 5 to X -> 5
                     let final_value = Unifier::apply_substitution(value, solution);
@@ -672,7 +1023,7 @@ impl PrologEngine {
             
             let mut has_bindings = false;
             for var in original_vars {
-                if let Some(value) = solution.get(var) {
+                if let Some(value) = solution.get(var.as_str()) {
                     // Resolve the final value through substitution chains
                     let final_value = Unifier::apply_substitution(value, solution);
                     println!("  {} = {}", var, final_value);
@@ -725,6 +1076,16 @@ impl PrologEngine {
         &mut self.stats
     }
     
+    /// Get the number of clauses in the database.
+    pub fn clause_count(&self) -> usize {
+        self.clauses.len()
+    }
+
+    /// Get the number of registered custom predicates.
+    pub fn custom_predicate_count(&self) -> usize {
+        self.custom_predicates.len()
+    }
+
     /// Find clauses that match a given functor and arity
     pub fn find_clauses(&self, functor: &str, arity: usize) -> Vec<&Clause> {
         // Filter clauses to find those matching the given predicate signature
@@ -816,7 +1177,7 @@ impl PrologEngine {
     /// Set the maximum number of solutions
     pub fn set_max_solutions(&mut self, max_solutions: usize) {
         // Update both the engine's limit and the statistics
-        self.max_solutions = max_solutions;
+        self.max_solutions.set(max_solutions);
         self.stats.max_solutions = max_solutions;
     }
     
